@@ -82,6 +82,11 @@
         ? lastFeedback.affectedCellIndices
         : []
     );
+    const blockedSet = new Set(
+      lastFeedback && lastFeedback.kind === 'error' && Array.isArray(lastFeedback.affectedCellIndices)
+        ? lastFeedback.affectedCellIndices
+        : []
+    );
 
     for (let r = 0; r < layout.rows; r++) {
       for (let c = 0; c < layout.cols; c++) {
@@ -101,10 +106,14 @@
         if (cell.isPivot) classes.push('is-pivot');
         if (matched) classes.push('is-matched');
         if (linkedSet.has(cellIdx)) classes.push('is-linked-word');
+        if (blockedSet.has(cellIdx)) classes.push('is-blocked-word');
         if (lastFeedback && lastFeedback.isPivotShift && lastFeedback.changedCell === cellIdx) {
           classes.push('is-pivot-shifted');
         }
         if (cellIdx === selectedCell && !game.solved) classes.push('is-selected');
+        if (lastFeedback && lastFeedback.kind === 'error' && lastFeedback.changedCell === cellIdx) {
+          classes.push('is-blocked-cell');
+        }
         if (lastHint && lastHint.cellIndex === cellIdx) classes.push('is-hinted');
 
         if (options.animCell === cellIdx && options.animClass) {

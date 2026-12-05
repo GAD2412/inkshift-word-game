@@ -465,6 +465,16 @@ body[data-mode="endless"] .mode-identity-tag {
   outline-offset: 3px;
 }
 
+.tile-btn.is-blocked-word {
+  outline: 2.5px solid #d95d4c;
+  outline-offset: 2px;
+}
+
+.tile-btn.is-blocked-cell {
+  outline: 3.5px dashed #f07b6b;
+  outline-offset: 3px;
+}
+
 .tile-btn.is-selected {
   outline: 3.5px solid #faf5e8;
   outline-offset: 3px;
@@ -574,22 +584,22 @@ body[data-mode="endless"] .mode-identity-tag {
 
 .key-btn {
   min-width: 38px;
-  height: 32px;
+  height: 31px;
   padding: 0 7px;
-  border: 1px solid #443f35;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 5px;
-  background: var(--paper-tile);
-  color: var(--ink);
+  background: rgba(255, 255, 255, 0.08);
+  color: #efe8d7;
   font-family: var(--mono);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 2.5px 0 #b7ab93;
-  transition: transform 0.08s ease, background 0.1s ease;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.42);
+  transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease;
 }
 
-.key-btn:hover { background: #fff; transform: translateY(-1px); }
-.key-btn.is-current { background: var(--brass-paper); border-color: var(--brass-dark); color: var(--ink); box-shadow: 0 2.5px 0 #9f7935; }
+.key-btn:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(250, 245, 232, 0.45); transform: translateY(-1px); }
+.key-btn.is-current { background: var(--brass-paper); border-color: var(--brass-dark); color: var(--ink); box-shadow: 0 2px 0 #8a6728; }
 .key-btn.is-hint-key { background: var(--hint-paper); border-color: var(--hint); color: var(--hint); }
 
 .action-row {
