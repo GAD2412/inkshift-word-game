@@ -2,6 +2,7 @@
   'use strict';
 
   const KEY_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
+  const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -10,27 +11,54 @@
     return node;
   }
 
-  function renderPuzzleTabs(container, puzzles, currentId, records, onSelect) {
+  function renderChapterTabs(container, chapters, activeChapterId, mode, store, allPuzzles, onSelectChapter) {
     container.replaceChildren();
+    for (let i = 0; i < chapters.length; i++) {
+      const ch = chapters[i];
+      const summary = root.InkshiftStorage.getChapterSummary(store, ch.id, allPuzzles);
+      const isActive = mode === 'chapters' && ch.id === activeChapterId;
+      const btn = el('button', 'chapter-tab' + (isActive ? ' active' : ''));
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(isActive));
+      btn.title = `${ch.name}: ${ch.subtitle}`;
+      btn.appendChild(el('span', null, `${ROMAN[i] || ch.id}. ${ch.name}`));
+      btn.appendChild(el('span', 'chapter-count', `${summary.solved}/${summary.total}`));
+      btn.addEventListener('click', () => onSelectChapter(ch.id));
+      container.appendChild(btn);
+    }
+  }
+
+  function renderPuzzleTabs(container, puzzles, currentId, store, mode, onSelectPuzzle) {
+    container.replaceChildren();
+    if (mode !== 'chapters') {
+      const note = mode === 'daily'
+        ? 'Offline deterministic daily proof — same board on every machine for this date.'
+        : 'Endless Press — procedurally generated & verified by full-board BFS.';
+      container.appendChild(el('span', 'card-note', note));
+      return;
+    }
+
     for (const p of puzzles) {
-      const rec = records[p.id];
+      const rec = store.puzzles[p.id];
       const btn = el('button', 'puzzle-tab' + (p.id === currentId ? ' active' : ''));
       btn.type = 'button';
       btn.dataset.puzzleId = String(p.id);
       btn.appendChild(el('span', null, `${p.id}. ${p.title}`));
       if (rec && rec.medal) {
-        const symbol = rec.medal === 'gold' ? '★' : '✓';
-        btn.appendChild(el('span', 'tab-medal', symbol));
+        const sym = rec.medal === 'gold' ? '★' : rec.medal === 'silver' ? '◆' : '✓';
+        btn.appendChild(el('span', `tab-medal ${rec.medal}`, sym));
       }
-      btn.addEventListener('click', () => onSelect(p.id));
+      btn.addEventListener('click', () => onSelectPuzzle(p.id));
       container.appendChild(btn);
     }
   }
 
   function renderBoard(container, game, options, onSelectCell) {
     const { layout, state, selectedCell, lastHint } = game;
-    const tileSize = layout.rows >= 4 || layout.cols >= 4 ? 68 : 78;
-    const tileFont = layout.rows >= 4 || layout.cols >= 4 ? 30 : 35;
+    const maxDim = Math.max(layout.rows, layout.cols);
+    const tileSize = maxDim >= 5 ? 60 : maxDim === 4 ? 68 : 76;
+    const tileFont = maxDim >= 5 ? 26 : maxDim === 4 ? 30 : 34;
 
     container.style.gridTemplateColumns = `repeat(${layout.cols}, ${tileSize}px)`;
     container.style.setProperty('--tile-size', `${tileSize}px`);
@@ -104,21 +132,28 @@
 
   function renderTargetMiniGrid(container, game) {
     const { layout, state } = game;
-    container.style.gridTemplateColumns = `repeat(${layout.cols}, 24px)`;
+    const cellPx = layout.cols >= 5 ? 19 : 22;
+    container.style.gridTemplateColumns = `repeat(${layout.cols}, ${cellPx}px)`;
     container.replaceChildren();
 
     for (let r = 0; r < layout.rows; r++) {
       for (let c = 0; c < layout.cols; c++) {
         const cellIdx = layout.cellMap.get(`${r},${c}`);
         if (cellIdx === undefined) {
-          container.appendChild(el('div', 'mini-void'));
+          const v = el('div', 'mini-void');
+          v.style.width = `${cellPx}px`;
+          v.style.height = `${cellPx}px`;
+          container.appendChild(v);
           continue;
         }
         const cell = layout.cells[cellIdx];
         const classes = ['mini-cell'];
         if (cell.isPivot) classes.push('is-pivot');
         if (state[cellIdx] === cell.target) classes.push('is-matched');
-        container.appendChild(el('div', classes.join(' '), cell.target));
+        const box = el('div', classes.join(' '), cell.target);
+        box.style.width = `${cellPx}px`;
+        box.style.height = `${cellPx}px`;
+        container.appendChild(box);
       }
     }
   }
@@ -205,7 +240,25 @@
     listEl.scrollTop = listEl.scrollHeight;
   }
 
+  function renderCompletionStats(container, game, formatDuration) {
+    container.replaceChildren();
+    const items = [
+      ['Moves / Par', `${game.movesUsed} / ${game.puzzle.par}`],
+      ['Time', formatDuration(game.elapsedMs)],
+      ['Pivot Shifts', `❖ ${game.pivotShifts}`],
+      ['Invalid Tries', String(game.invalidAttempts)],
+      ['Hints Used', String(game.hintsUsed)],
+    ];
+    for (const [k, v] of items) {
+      const box = el('div', 'stat-box');
+      box.appendChild(el('span', 'stat-k', k));
+      box.appendChild(el('span', 'stat-v', v));
+      container.appendChild(box);
+    }
+  }
+
   root.InkshiftRender = {
+    renderChapterTabs,
     renderPuzzleTabs,
     renderBoard,
     renderTargetMiniGrid,
@@ -213,5 +266,6 @@
     renderFeedback,
     renderLetterTray,
     renderProofTrail,
+    renderCompletionStats,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

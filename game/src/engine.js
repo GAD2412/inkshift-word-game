@@ -5,6 +5,13 @@
     return root.InkshiftSolver || (typeof require !== 'undefined' ? require('./solver.js') : null);
   }
 
+  function firstEditableCell(layout, state) {
+    for (let i = 0; i < layout.cells.length; i++) {
+      if (state[i] !== layout.targetState[i]) return i;
+    }
+    return 0;
+  }
+
   function createGameState(puzzle) {
     const solver = getSolver();
     const layout = solver.compileBoardLayout(puzzle);
@@ -15,6 +22,12 @@
       selectedCell: firstEditableCell(layout, layout.startState),
       history: [],
       movesUsed: 0,
+      pivotShifts: 0,
+      invalidAttempts: 0,
+      hintsUsed: 0,
+      startedAt: null,
+      finishedAt: null,
+      elapsedMs: 0,
       solved: layout.startState === layout.targetState,
       overBudget: false,
       hintLevel: 0,
@@ -28,13 +41,6 @@
         isPivotShift: false,
       },
     };
-  }
-
-  function firstEditableCell(layout, state) {
-    for (let i = 0; i < layout.cells.length; i++) {
-      if (state[i] !== layout.targetState[i]) return i;
-    }
-    return 0;
   }
 
   function getCurrentWords(game) {
@@ -76,7 +82,7 @@
     return results;
   }
 
-  function tryChangeLetter(game, cellIdx, rawLetter, dict) {
+  function tryChangeLetter(game, cellIdx, rawLetter, dict, nowMs) {
     if (game.solved) {
       return { ok: false, reason: 'solved', game };
     }
@@ -87,6 +93,11 @@
     const letter = dict.normalize(rawLetter);
     if (!/^[A-Z]$/.test(letter)) {
       return { ok: false, reason: 'invalid-letter', game };
+    }
+
+    const now = typeof nowMs === 'number' ? nowMs : Date.now();
+    if (game.startedAt === null) {
+      game.startedAt = now;
     }
 
     const prevLetter = game.state[cellIdx];
@@ -107,13 +118,14 @@
     const cell = game.layout.cells[cellIdx];
 
     if (!allValid) {
+      game.invalidAttempts += 1;
       const broken = perWord.filter((w) => !w.valid).map((w) => w.after);
       game.lastFeedback = {
         kind: 'error',
         title: `Blocked: ${broken.join(' & ')} not in dictionary`,
         detail: cell.isPivot
-          ? 'All intersecting words must stay valid when shifting a Brass Pivot. Stage the outer letters first.'
-          : 'Every change must leave a valid English word.',
+          ? 'All intersecting words must stay valid when shifting a Brass Pivot. Stage outer letters first (no move cost).'
+          : 'Every change must leave a valid English word (no move cost).',
         perWord,
         changedCell: cellIdx,
         isPivotShift: false,
@@ -133,12 +145,15 @@
 
     game.state = nextState;
     game.movesUsed += 1;
+    if (cell.isPivot) game.pivotShifts += 1;
     game.hintLevel = 0;
     game.lastHint = null;
     game.solved = game.state === game.layout.targetState;
     game.overBudget = game.movesUsed > game.puzzle.budget;
 
     if (game.solved) {
+      game.finishedAt = now;
+      game.elapsedMs = Math.max(0, now - game.startedAt);
       const medal = getMedal(game.movesUsed, game.puzzle.par, game.puzzle.budget);
       game.lastFeedback = {
         kind: 'win',
@@ -185,8 +200,10 @@
     const last = game.history.pop();
     game.state = last.prevState;
     game.movesUsed = game.history.length;
+    if (last.isPivot && game.pivotShifts > 0) game.pivotShifts -= 1;
     game.selectedCell = last.cellIndex;
     game.solved = game.state === game.layout.targetState;
+    if (!game.solved) game.finishedAt = null;
     game.overBudget = game.movesUsed > game.puzzle.budget;
     game.hintLevel = 0;
     game.lastHint = null;
@@ -210,6 +227,7 @@
     const revealExact = game.hintLevel >= 1;
     const hint = solver.computeEducationalHint(game.puzzle, game.state, dict, revealExact);
     if (hint.found) {
+      game.hintsUsed += 1;
       game.hintLevel = Math.min(2, game.hintLevel + 1);
       game.selectedCell = hint.cellIndex;
       game.lastHint = hint;
@@ -241,6 +259,13 @@
     return 'completed';
   }
 
+  function formatDuration(ms) {
+    const secs = Math.max(0, Math.round((ms || 0) / 1000));
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
   root.InkshiftEngine = {
     createGameState,
     getCurrentWords,
@@ -249,6 +274,7 @@
     restartPuzzle,
     requestHint,
     getMedal,
+    formatDuration,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -260,6 +286,7 @@
       restartPuzzle,
       requestHint,
       getMedal,
+      formatDuration,
     };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

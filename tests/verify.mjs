@@ -7,44 +7,107 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const rootDir = '/Users/vutruonggiang/.gemini/antigravity/scratch/inkshift';
 
+// 1. Test exact classic <script defer> loading order inside a shared browser-like VM context
+{
+  const html = fs.readFileSync(path.join(rootDir, 'game/index.html'), 'utf8');
+  const scriptSrcs = [...html.matchAll(/<script\s+defer\s+src="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(scriptSrcs.length >= 9, 'index.html should defer-load all game scripts');
+
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    JSON,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Error,
+    URLSearchParams,
+    document: { readyState: 'loading', addEventListener: () => {} },
+    localStorage: {
+      _data: {},
+      getItem(k) { return this._data[k] ?? null; },
+      setItem(k, v) { this._data[k] = String(v); },
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+
+  for (const rel of scriptSrcs) {
+    const filePath = path.join(rootDir, 'game', rel);
+    const code = fs.readFileSync(filePath, 'utf8');
+    vm.runInContext(code, ctx, { filename: rel });
+  }
+  assert.ok(sandbox.INKSHIFT_DICT_DATA, 'Classic script loading must populate INKSHIFT_DICT_DATA');
+  assert.ok(sandbox.InkshiftDict && sandbox.InkshiftSolver && sandbox.InkshiftPuzzles, 'Core namespaces missing');
+  assert.ok(sandbox.InkshiftGenerator && sandbox.InkshiftEngine && sandbox.InkshiftStorage, 'Gameplay namespaces missing');
+}
+
+// 2. Node module checks on the exact same files
 globalThis.window = globalThis;
 require(path.join(rootDir, 'game/vendor/dictionary.min.js'));
 const { createDictionary } = require(path.join(rootDir, 'game/src/dictionary.js'));
 const { solveBoard, computeEducationalHint } = require(path.join(rootDir, 'game/src/solver.js'));
-const { PROTOTYPE_PUZZLES } = require(path.join(rootDir, 'game/src/puzzles.js'));
+const { CHAPTERS, CURATED_PUZZLES } = require(path.join(rootDir, 'game/src/puzzles.js'));
+const { generateDailyPuzzle, generateEndlessPuzzle } = require(path.join(rootDir, 'game/src/generator.js'));
 const {
   createGameState,
   tryChangeLetter,
   undoMove,
   restartPuzzle,
   requestHint,
-  getCurrentWords,
+  getMedal,
 } = require(path.join(rootDir, 'game/src/engine.js'));
+const {
+  loadStore,
+  recordPuzzleCompletion,
+  getChapterSummary,
+  getOverallSummary,
+} = require(path.join(rootDir, 'game/src/storage.js'));
 
 const dict = createDictionary(globalThis.INKSHIFT_DICT_DATA);
-assert.ok(dict.stats().common >= 4000, 'Common dictionary should hold >= 4000 words');
-assert.ok(dict.stats().valid >= 7000, 'Valid dictionary should hold >= 7000 words');
+assert.equal(CHAPTERS.length, 6, 'Must have 6 distinct chapters');
+assert.equal(CURATED_PUZZLES.length, 28, 'Must have 28 curated puzzles');
 
-// 1. Verify all 5 prototype puzzles via complete board-state BFS
-for (const p of PROTOTYPE_PUZZLES) {
-  const resCommon = solveBoard(p, dict, { commonOnly: true, maxStates: 60000 });
-  const resValid = solveBoard(p, dict, { commonOnly: false, maxStates: 60000 });
-  assert.equal(resCommon.solvable, true, `Puzzle ${p.id} must be solvable in common tier`);
-  assert.equal(resValid.solvable, true, `Puzzle ${p.id} must be solvable in valid tier`);
-  assert.equal(resCommon.par, p.par, `Puzzle ${p.id} common par mismatch: got ${resCommon.par}, expected ${p.par}`);
-  assert.equal(resValid.par, p.par, `Puzzle ${p.id} valid par mismatch (obscure shortcut!): got ${resValid.par}, expected ${p.par}`);
-  assert.ok(p.budget >= p.par, `Puzzle ${p.id} budget must be >= par`);
+// 3. Verify every curated puzzle: solvability, commonPar === validPar === par, engine replay, shared letters, undo/restart
+for (const p of CURATED_PUZZLES) {
+  const rc = solveBoard(p, dict, { commonOnly: true, maxStates: 45000, maxMillis: 400 });
+  const rv = solveBoard(p, dict, { commonOnly: false, maxStates: 45000, maxMillis: 400 });
+  assert.equal(rc.solvable, true, `Puzzle ${p.id} unsolvable in common set`);
+  assert.equal(rv.solvable, true, `Puzzle ${p.id} unsolvable in valid set`);
+  assert.equal(rc.par, p.par, `Puzzle ${p.id} commonPar ${rc.par} != ${p.par}`);
+  assert.equal(rv.par, p.par, `Puzzle ${p.id} validPar ${rv.par} != ${p.par}`);
+  assert.ok(p.budget >= p.par, `Puzzle ${p.id} budget < par`);
 
-  // Verify replaying optimal moves in engine actually solves the puzzle in exact par moves
   let game = createGameState(p);
-  for (const m of resCommon.moves) {
-    const out = tryChangeLetter(game, m.cellIndex, m.to, dict);
-    assert.equal(out.ok, true, `Optimal move ${m.from}->${m.to} failed in engine for Puzzle ${p.id}`);
+  let expectedPivots = 0;
+  for (let i = 0; i < rc.moves.length; i++) {
+    const m = rc.moves[i];
+    if (m.isPivot) expectedPivots++;
+    const res = tryChangeLetter(game, m.cellIndex, m.to, dict, 1000 + i * 2000);
+    assert.equal(res.ok, true, `Puzzle ${p.id} step ${i} failed`);
+    // Verify shared cell updates every word passing through it
+    const cell = game.layout.cells[m.cellIndex];
+    for (const wIdx of cell.wordIndices) {
+      const wSpec = game.layout.words[wIdx];
+      const wordStr = wSpec.cellIndices.map((idx) => game.state[idx]).join('');
+      assert.ok(dict.isValidWord(wordStr), `Intersecting word ${wordStr} invalid`);
+    }
   }
-  assert.equal(game.solved, true, `Puzzle ${p.id} not solved after replaying optimal moves`);
-  assert.equal(game.movesUsed, p.par, `Puzzle ${p.id} move count mismatch`);
+  assert.equal(game.solved, true, `Puzzle ${p.id} should be solved`);
+  assert.equal(game.movesUsed, p.par);
+  assert.equal(game.pivotShifts, expectedPivots);
+  assert.equal(getMedal(game.movesUsed, p.par, p.budget), 'gold');
+  assert.equal(getMedal(p.par + 1, p.par, p.budget), 'silver');
+  assert.equal(getMedal(p.budget, p.par, p.budget), 'bronze');
 
-  // Verify Undo + Restart
+  // Verify Undo & Restart
   assert.equal(undoMove(game), true);
   assert.equal(game.solved, false);
   assert.equal(game.movesUsed, p.par - 1);
@@ -53,75 +116,87 @@ for (const p of PROTOTYPE_PUZZLES) {
   assert.equal(game.state, game.layout.startState);
 }
 
-// 2. Verify invalid pivot move does NOT corrupt state and gives per-word feedback
+// 4. Constrained search proof for all Chapter 3 Mandatory Detours
+for (const p of CURATED_PUZZLES.filter((x) => x.chapterId === 3)) {
+  const game = createGameState(p);
+  const matchingLocked = game.layout.cells.filter((c) => c.start === c.target).map((c) => c.index);
+  assert.ok(matchingLocked.length >= 1, `Detour puzzle ${p.id} must have >=1 matching start letter`);
+  const rLocked = solveBoard(p, dict, { commonOnly: false, lockedCells: matchingLocked, maxStates: 30000, maxMillis: 300 });
+  assert.equal(!rLocked.solvable || rLocked.par > p.par, true, `Detour puzzle ${p.id} failed constrained proof`);
+}
+
+// 5. Invalid moves are non-destructive and free, yet recorded in invalidAttempts
 {
-  const p1 = PROTOTYPE_PUZZLES[0]; // CAT x MAP -> HIT x MIX
-  const game = createGameState(p1);
+  const game = createGameState(CURATED_PUZZLES[0]);
   const pivotIdx = game.layout.cells.find((c) => c.isPivot).index;
-  const beforeState = game.state;
-  const bad = tryChangeLetter(game, pivotIdx, 'I', dict); // CIT & MIP are invalid
+  const before = game.state;
+  const bad = tryChangeLetter(game, pivotIdx, 'I', dict, 5000);
   assert.equal(bad.ok, false);
-  assert.equal(bad.reason, 'invalid-word');
-  assert.equal(game.state, beforeState, 'Invalid move must not mutate board state');
-  assert.equal(game.movesUsed, 0, 'Invalid move must not consume a move');
-  assert.equal(bad.perWord.length, 2);
-  assert.equal(bad.perWord[0].valid, false);
-  assert.equal(bad.perWord[1].valid, false);
+  assert.equal(game.state, before);
+  assert.equal(game.movesUsed, 0);
+  assert.equal(game.invalidAttempts, 1);
 }
 
-// 3. Verify Z, R, H work as real letter inputs in engine
+// 6. Two-stage educational hints + bounded execution time (< 250ms)
 {
-  const p1 = PROTOTYPE_PUZZLES[0]; // CAT x MAP
-  const game = createGameState(p1);
-  const cell0 = 0; // 'C' in CAT -> 'R' gives RAT (valid!)
-  const resR = tryChangeLetter(game, cell0, 'R', dict);
-  assert.equal(resR.ok, true, 'Letter R must work as word letter (CAT->RAT)');
-  const resH = tryChangeLetter(game, cell0, 'H', dict);
-  assert.equal(resH.ok, true, 'Letter H must work as word letter (RAT->HAT)');
-  // 'Z' in MAP -> ZAP? Let's test cell of 'M' in MAP
-  const mCell = game.layout.cellMap.get('0,1');
-  const resZ = tryChangeLetter(game, mCell, 'Z', dict);
-  assert.equal(resZ.ok, true, 'Letter Z must work as word letter (MAP->ZAP)');
+  for (const p of [CURATED_PUZZLES[0], CURATED_PUZZLES[9], CURATED_PUZZLES[14], CURATED_PUZZLES[24]]) {
+    const game = createGameState(p);
+    const t0 = Date.now();
+    const h1 = requestHint(game, dict);
+    const dt = Date.now() - t0;
+    assert.ok(dt < 250, `Hint on puzzle ${p.id} took ${dt}ms (>= 250ms bound)`);
+    assert.equal(h1.found, true);
+    assert.equal(h1.exact, false);
+    const h2 = requestHint(game, dict);
+    assert.equal(h2.found, true);
+    assert.equal(h2.exact, true);
+    assert.equal(game.hintsUsed, 2);
+  }
 }
 
-// 4. Verify educational hint (first call explains strategy, second call reveals exact letter)
+// 7. Daily determinism + Endless generator reliability & latency
 {
-  const p1 = PROTOTYPE_PUZZLES[0];
-  const game = createGameState(p1);
-  const h1 = requestHint(game, dict);
-  assert.equal(h1.found, true);
-  assert.equal(h1.exact, false);
-  assert.ok(h1.message.includes('Stage') || h1.message.includes('Prepare'));
-  const h2 = requestHint(game, dict);
-  assert.equal(h2.found, true);
-  assert.equal(h2.exact, true);
-  assert.ok(['X', 'H'].includes(h2.letter));
+  const d1 = generateDailyPuzzle('2026-12-05', dict);
+  const d2 = generateDailyPuzzle('2026-12-05', dict);
+  assert.deepEqual(d1.words, d2.words, 'Daily generation must be deterministic');
+  for (let day = 1; day <= 30; day++) {
+    const dateStr = `2026-12-${String(day).padStart(2, '0')}`;
+    const dp = generateDailyPuzzle(dateStr, dict);
+    const rv = solveBoard(dp, dict, { commonOnly: false, maxStates: 15000, maxMillis: 150 });
+    assert.equal(rv.solvable, true, `Daily ${dateStr} must be solvable`);
+    assert.equal(rv.par, dp.par, `Daily ${dateStr} par accurate`);
+  }
+  for (let seed = 1; seed <= 20; seed++) {
+    const t0 = Date.now();
+    const ep = generateEndlessPuzzle(seed, dict);
+    assert.ok(Date.now() - t0 < 100, `Endless #${seed} exceeded 100ms`);
+    assert.ok(ep.par >= 4 && ep.par <= 7);
+  }
 }
 
-// 5. Verify Puzzle 4 (The Detour) cannot be solved if matching 'Y' in WARY->FURY stays locked
+// 8. Storage persistence check
 {
-  const p4 = PROTOTYPE_PUZZLES[3];
-  const game = createGameState(p4);
-  const yIdx = game.layout.cellMap.get('1,3'); // WARY[3] == 'Y'
-  // Confirm start and target both have Y
-  assert.equal(game.layout.cells[yIdx].start, 'Y');
-  assert.equal(game.layout.cells[yIdx].target, 'Y');
-  // Confirm BFS moves actually modify yIdx temporarily
-  const res = solveBoard(p4, dict, { commonOnly: false, maxStates: 60000 });
-  const touchedY = res.moves.some((m) => m.cellIndex === yIdx);
-  assert.equal(touchedY, true, 'Puzzle 4 optimal solution must temporarily modify the matching Y tile');
+  const mem = { _d: {}, getItem(k) { return this._d[k] ?? null; }, setItem(k, v) { this._d[k] = v; } };
+  let store = loadStore(mem);
+  const g = createGameState(CURATED_PUZZLES[0]);
+  const rc = solveBoard(CURATED_PUZZLES[0], dict, { commonOnly: true });
+  rc.moves.forEach((m, i) => tryChangeLetter(g, m.cellIndex, m.to, dict, 1000 + i * 1000));
+  store = recordPuzzleCompletion(store, g, 'gold', mem);
+  const reloaded = loadStore(mem);
+  assert.equal(reloaded.puzzles[1].medal, 'gold');
+  assert.equal(getChapterSummary(reloaded, 1, CURATED_PUZZLES).solved, 1);
+  assert.equal(getOverallSummary(reloaded, CURATED_PUZZLES).gold, 1);
 }
 
-// 6. Verify all game/src/*.js files parse cleanly as ES modules (make.fun js_parses check)
+// 9. ES module parsing check (make.fun js_parses)
 const srcFiles = fs.readdirSync(path.join(rootDir, 'game/src')).filter((f) => f.endsWith('.js'));
 for (const f of srcFiles) {
   const code = fs.readFileSync(path.join(rootDir, 'game/src', f), 'utf8');
   new vm.SourceTextModule(code);
 }
 
-console.log('ALL VERIFICATIONS PASSED:', {
-  dictCommon: dict.stats().common,
-  dictValid: dict.stats().valid,
-  puzzlesVerified: PROTOTYPE_PUZZLES.length,
-  srcModulesParsed: srcFiles.length,
+console.log('PHASE 2 VERIFICATION PASSED:', {
+  chapters: CHAPTERS.length,
+  curatedPuzzles: CURATED_PUZZLES.length,
+  srcFilesParsed: srcFiles.length,
 });

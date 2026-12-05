@@ -100,10 +100,11 @@
    * Generates all legal single-letter board transitions where every word passing
    * through the changed cell remains valid in the dictionary.
    */
-  function getLegalNeighbors(state, layout, wordSet) {
+  function getLegalNeighbors(state, layout, wordSet, lockedSet) {
     const neighbors = [];
     const cells = layout.cells;
     for (let cellIdx = 0; cellIdx < cells.length; cellIdx++) {
+      if (lockedSet && lockedSet.has(cellIdx)) continue;
       const cur = state[cellIdx];
       const wordIndices = cells[cellIdx].wordIndices;
       for (let a = 0; a < ALPHABET.length; a++) {
@@ -177,6 +178,7 @@
 
   /**
    * Complete board-state Bidirectional BFS solving all intersecting word constraints together.
+   * Bounded by maxStates and maxMillis so UI hints never freeze the main thread.
    */
   function solveBoard(puzzle, dict, opts) {
     const options = opts || {};
@@ -184,10 +186,21 @@
     const start = options.fromState || layout.startState;
     const goal = layout.targetState;
     const wordSet = options.commonOnly ? dict.commonSet : dict.validSet;
-    const maxStates = options.maxStates || 60000;
+    const maxStates = options.maxStates || 45000;
+    const maxMillis = options.maxMillis || 250;
+    const lockedSet = options.lockedCells ? new Set(options.lockedCells) : null;
+    const t0 = Date.now();
 
     if (start === goal) {
       return { solvable: true, par: 0, moves: [], states: [start], explored: 1, layout };
+    }
+
+    if (lockedSet) {
+      for (const idx of lockedSet) {
+        if (start[idx] !== goal[idx]) {
+          return { solvable: false, par: Infinity, moves: [], states: [], explored: 0, layout, reason: 'locked mismatch' };
+        }
+      }
     }
 
     for (let i = 0; i < layout.words.length; i++) {
@@ -216,7 +229,7 @@
     let explored = 2;
 
     while (fwdQueue.length > 0 && bwdQueue.length > 0) {
-      if (explored > maxStates) {
+      if (explored > maxStates || (Date.now() - t0) > maxMillis) {
         return { solvable: false, par: Infinity, moves: [], states: [], explored, layout, capped: true };
       }
 
@@ -224,7 +237,7 @@
         const nextQueue = [];
         for (let q = 0; q < fwdQueue.length; q++) {
           const cur = fwdQueue[q];
-          const neighbors = getLegalNeighbors(cur, layout, wordSet);
+          const neighbors = getLegalNeighbors(cur, layout, wordSet, lockedSet);
           for (let n = 0; n < neighbors.length; n++) {
             const nb = neighbors[n];
             if (!fwdParent.has(nb.state)) {
@@ -244,13 +257,16 @@
               nextQueue.push(nb.state);
             }
           }
+          if (explored > maxStates || (Date.now() - t0) > maxMillis) {
+            return { solvable: false, par: Infinity, moves: [], states: [], explored, layout, capped: true };
+          }
         }
         fwdQueue = nextQueue;
       } else {
         const nextQueue = [];
         for (let q = 0; q < bwdQueue.length; q++) {
           const cur = bwdQueue[q];
-          const neighbors = getLegalNeighbors(cur, layout, wordSet);
+          const neighbors = getLegalNeighbors(cur, layout, wordSet, lockedSet);
           for (let n = 0; n < neighbors.length; n++) {
             const nb = neighbors[n];
             if (!bwdParent.has(nb.state)) {
@@ -270,6 +286,9 @@
               nextQueue.push(nb.state);
             }
           }
+          if (explored > maxStates || (Date.now() - t0) > maxMillis) {
+            return { solvable: false, par: Infinity, moves: [], states: [], explored, layout, capped: true };
+          }
         }
         bwdQueue = nextQueue;
       }
@@ -283,10 +302,20 @@
    * and an exact step hint if the player asks a second time on the same board state.
    */
   function computeEducationalHint(puzzle, currentState, dict, revealExact) {
-    const commonRes = solveBoard(puzzle, dict, { fromState: currentState, commonOnly: true, maxStates: 40000 });
+    const commonRes = solveBoard(puzzle, dict, {
+      fromState: currentState,
+      commonOnly: true,
+      maxStates: 25000,
+      maxMillis: 90,
+    });
     const res = commonRes.solvable
       ? commonRes
-      : solveBoard(puzzle, dict, { fromState: currentState, commonOnly: false, maxStates: 40000 });
+      : solveBoard(puzzle, dict, {
+          fromState: currentState,
+          commonOnly: false,
+          maxStates: 25000,
+          maxMillis: 110,
+        });
 
     if (!res.solvable || res.moves.length === 0) {
       return {

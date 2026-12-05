@@ -9,7 +9,9 @@
   <script defer src="./src/dictionary.js"></script>
   <script defer src="./src/solver.js"></script>
   <script defer src="./src/puzzles.js"></script>
+  <script defer src="./src/generator.js"></script>
   <script defer src="./src/engine.js"></script>
+  <script defer src="./src/storage.js"></script>
   <script defer src="./src/audio.js"></script>
   <script defer src="./src/render.js"></script>
   <script defer src="./src/main.js"></script>
@@ -20,12 +22,10 @@
       <div class="brand-block">
         <div class="brand-row">
           <h1 class="brand-title">INKSHIFT</h1>
-          <span class="edition-badge">PLAYABLE PROTOTYPE · 5 PROOFS</span>
+          <span class="edition-badge" id="overall-progress">0 / 28 PROOFS</span>
         </div>
         <p class="brand-sub">Change one letter at a time. <strong>Brass Pivots (&#x2756;)</strong> transform intersecting words simultaneously.</p>
       </div>
-
-      <nav class="puzzle-tabs" id="puzzle-tabs" aria-label="Puzzle selector"></nav>
 
       <div class="header-metrics">
         <div class="metric-pill" id="move-counter" aria-label="Move counter">
@@ -33,20 +33,34 @@
           <span class="metric-value" id="move-value">0 / 5</span>
           <span class="metric-par" id="par-value">PAR 3</span>
         </div>
+        <button type="button" class="icon-btn" id="btn-daily" title="Play today's offline deterministic Daily Edition">
+          Daily Edition
+        </button>
+        <button type="button" class="icon-btn" id="btn-endless" title="Play verified Endless Press puzzles">
+          Endless Press
+        </button>
         <button type="button" class="icon-btn" id="btn-sound" aria-pressed="false" title="Toggle workshop audio">
           <span id="sound-label">Sound: On</span>
         </button>
       </div>
     </header>
 
+    <section class="edition-nav" aria-label="Chapters and puzzles">
+      <div class="chapter-bar" id="chapter-tabs" role="tablist" aria-label="Chapters"></div>
+      <nav class="puzzle-tabs" id="puzzle-tabs" aria-label="Puzzles in current chapter"></nav>
+    </section>
+
     <main class="workshop-grid">
       <section class="chase-stage" aria-label="Puzzle board">
         <div class="puzzle-banner">
           <div>
-            <span class="puzzle-kicker" id="puzzle-kicker">PROOF 01</span>
+            <span class="puzzle-kicker" id="puzzle-kicker">CH. 1 &middot; PROOF 01 OF 28</span>
             <h2 class="puzzle-title" id="puzzle-title">First Proof</h2>
           </div>
-          <span class="challenge-tag" id="puzzle-challenge">Shared-letter transformation</span>
+          <div class="banner-right">
+            <span class="record-badge" id="puzzle-record" hidden>BEST: 3</span>
+            <span class="challenge-tag" id="puzzle-challenge">Shared-letter transformation</span>
+          </div>
         </div>
 
         <div class="board-well">
@@ -82,17 +96,20 @@
         </div>
 
         <section class="completion-stamp" id="completion-stamp" hidden aria-label="Proof completed">
-          <div class="stamp-left">
-            <span class="stamp-seal" id="stamp-seal">GOLD PROOF</span>
-            <div>
-              <h3 class="stamp-heading" id="stamp-heading">Proof Approved!</h3>
-              <p class="stamp-summary" id="stamp-summary"></p>
+          <div class="stamp-top">
+            <div class="stamp-left">
+              <span class="stamp-seal" id="stamp-seal">GOLD &middot; PAR</span>
+              <div>
+                <h3 class="stamp-heading" id="stamp-heading">Proof Approved!</h3>
+                <p class="stamp-summary" id="stamp-summary"></p>
+              </div>
+            </div>
+            <div class="stamp-actions">
+              <button type="button" class="action-btn" id="btn-replay">Replay</button>
+              <button type="button" class="action-btn action-primary" id="btn-stamp-next">Next Proof &rarr;</button>
             </div>
           </div>
-          <div class="stamp-actions">
-            <button type="button" class="action-btn" id="btn-replay">Replay</button>
-            <button type="button" class="action-btn action-primary" id="btn-stamp-next">Next Proof &rarr;</button>
-          </div>
+          <div class="stamp-stats" id="stamp-stats"></div>
         </section>
       </section>
 
@@ -115,9 +132,9 @@
           </div>
           <ol class="rules-list">
             <li>Pick any tile and type <strong>A&ndash;Z</strong> to swap one letter.</li>
-            <li><strong>All words</strong> passing through that tile must stay valid English words.</li>
+            <li><strong>All words</strong> through that tile must stay valid English words.</li>
             <li><span class="inline-pivot">&#x2756; Brass Pivots</span> link intersecting words&mdash;changing a pivot shifts <strong>every linked word in 1 move</strong>.</li>
-            <li>Stage outer letters first (and take detours if needed) to unlock a pivot.</li>
+            <li>Stage outer letters first; take detours on matching tiles if needed.</li>
           </ol>
           <div class="example-strip">
             <span class="ex-step">CAT/MAP</span>
@@ -127,7 +144,7 @@
             <span class="ex-step ex-pivot">&#x2756; HIT/MIX</span>
           </div>
           <p class="controls-footnote">
-            <strong>Controls:</strong> Click tile or <kbd>Arrows</kbd>/<kbd>Tab</kbd> &middot; Type <kbd>A&ndash;Z</kbd> &middot; <kbd>Ctrl/&#x2318;Z</kbd> Undo &middot; <kbd>Alt+R</kbd> Restart &middot; <kbd>Alt+H</kbd> Hint
+            <strong>Controls:</strong> Click or <kbd>Arrows</kbd>/<kbd>Tab</kbd> &middot; <kbd>A&ndash;Z</kbd> Letter &middot; <kbd>Ctrl/&#x2318;Z</kbd> Undo &middot; <kbd>Alt+R</kbd> Restart &middot; <kbd>Alt+H</kbd> Hint
           </p>
         </section>
 
