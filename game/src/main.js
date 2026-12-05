@@ -14,6 +14,9 @@
     const ui = root.InkshiftRender;
 
     const store = storage.loadStore();
+    if (commModule && root.InkshiftSolver && storage.revalidateOpenStore) {
+      storage.revalidateOpenStore(store, openCommissions, root.InkshiftSolver, commModule.evaluateOpenBoard);
+    }
     if (store.prefs && store.prefs.muted) {
       audio.setMuted(true);
     }
@@ -68,6 +71,13 @@
       btnGuide: document.getElementById('btn-guide'),
       btnGuideClose: document.getElementById('btn-guide-close'),
       guideDialog: document.getElementById('guide-dialog'),
+      btnProofs: document.getElementById('btn-proofs'),
+      proofsBadge: document.getElementById('proofs-badge'),
+      collectionDialog: document.getElementById('collection-dialog'),
+      collectionRank: document.getElementById('collection-rank'),
+      collectionMilestones: document.getElementById('collection-milestones'),
+      collectionGrid: document.getElementById('collection-grid'),
+      btnCollectionClose: document.getElementById('btn-collection-close'),
       lexiconDialog: document.getElementById('lexicon-dialog'),
       lexiconTitle: document.getElementById('lexicon-title'),
       lexiconDesc: document.getElementById('lexicon-desc'),
@@ -119,6 +129,12 @@
     dom.soundLabel.textContent = audio.isMuted() ? 'Audio: Off' : 'Audio: On';
 
     function getOnboardingStep() {
+      if (mode === 'open' && game.puzzle.id === 'OP-1' && !game.solved && game.movesUsed === 0 && Object.keys(store.open || {}).length === 0) {
+        return {
+          cell: 1,
+          text: 'Open Press: Turn CAT into another Animal & MAP into an Object — change the ❖ Brass Pivot to print a proof.',
+        };
+      }
       if (mode !== 'chapters' || game.puzzle.id !== 1 || store.puzzles[1] || game.solved) return null;
       if (game.movesUsed === 0 && game.state === 'CATMP') {
         return { cell: 0, text: 'Step 1: Type H on tile C (CAT → HAT), or hover a key to preview.' };
@@ -139,7 +155,11 @@
       const todayKey = generator.formatDateKey();
       const dailySolvedToday = Boolean(store.daily[todayKey]);
 
+      document.documentElement.dataset.mode = mode;
       document.body.dataset.mode = mode;
+      if (dom.proofsBadge) {
+        dom.proofsBadge.textContent = String(overall.openDiscoveries || 0);
+      }
       dom.overall.textContent =
         mode === 'open'
           ? `${overall.openSolved || 0}/${openCommissions.length} OPEN (${overall.openDiscoveries || 0} FOUND) · ${overall.total} PROOFS`
@@ -243,7 +263,7 @@
         dom.targetSectionTitle.textContent = 'COMMISSION SPEC';
         dom.targetSplit.hidden = true;
         dom.openSpecPanel.hidden = false;
-        ui.renderOpenSpecPanel(dom.openSpecPanel, game, store, openLexicon);
+        ui.renderOpenSpecPanel(dom.openSpecPanel, game, store, openLexicon, openCollection);
       } else {
         dom.targetSectionTitle.textContent = 'TARGET PROOF';
         dom.targetSplit.hidden = false;
@@ -297,15 +317,18 @@
           completed: 'PROVED',
         };
         const cleanTag = game.invalidAttempts === 0 && game.hintsUsed === 0 ? ' · Clean Proof' : '';
+        const openDiscoveryTag = game.isOpen && store._lastOpenDiscovery && store._lastOpenDiscovery.commissionId === p.id
+          ? (store._lastOpenDiscovery.isNew ? ' · NEW PROOF COLLECTED' : ' · Already in Proof Book')
+          : '';
         dom.stamp.hidden = false;
         dom.stampSeal.textContent = sealNames[medal] || 'PROVED';
         dom.stampHeading.textContent = game.isOpen
           ? `${p.title}: ${game.openEval.words.join(' × ')}`
           : `${p.title} Solved`;
         dom.stampSummary.textContent =
-          game.movesUsed <= p.par
+          (game.movesUsed <= p.par
             ? `Optimal ${game.movesUsed} moves (Par ${p.par})${cleanTag}`
-            : `Completed in ${game.movesUsed} moves (Par ${p.par})${cleanTag}`;
+            : `Completed in ${game.movesUsed} moves (Par ${p.par})${cleanTag}`) + openDiscoveryTag;
         ui.renderCompletionStats(dom.stampStats, game, engine.formatDuration);
       } else {
         dom.stamp.hidden = true;
@@ -366,7 +389,11 @@
         if (res.solved) {
           const medal = engine.getMedal(game.movesUsed, game.puzzle.par, game.puzzle.budget);
           storage.recordPuzzleCompletion(store, game, medal);
-          audio.playSolved();
+          if (game.isOpen && audio.playProofStamp) {
+            audio.playProofStamp();
+          } else {
+            audio.playSolved();
+          }
           refresh({
             animCell: game.selectedCell,
             animClass: res.isPivotShift ? 'anim-pivot' : 'anim-pop',
@@ -454,14 +481,32 @@
     }
 
     function openLexicon(catKey) {
-      if (!commModule || !commModule.CATEGORIES[catKey] || !dom.lexiconDialog) return;
-      const cat = commModule.CATEGORIES[catKey];
-      dom.lexiconTitle.textContent = `${cat.name} Lexicon (${cat.words.length} words)`;
-      dom.lexiconDesc.textContent = cat.desc;
-      dom.lexiconWords.replaceChildren();
+      if (!commModule || !dom.lexiconDialog) return;
+      let title = '';
+      let desc = '';
+      let wordsPool = [];
+      if (catKey === 'THEMED') {
+        title = 'Themed Words (Animal, Object, Nature)';
+        desc = 'Any valid word from Animal, Object, or Nature counts toward the 3-themed-word goal.';
+        wordsPool = [
+          ...commModule.CATEGORIES.ANIMAL.words,
+          ...commModule.CATEGORIES.OBJECT.words,
+          ...commModule.CATEGORIES.NATURE.words,
+        ];
+      } else if (commModule.CATEGORIES[catKey]) {
+        const cat = commModule.CATEGORIES[catKey];
+        title = `${cat.name} Lexicon`;
+        desc = cat.desc;
+        wordsPool = cat.words;
+      } else {
+        return;
+      }
       const targetLen = game.layout.words[0] ? game.layout.words[0].length : 3;
-      const filtered = cat.words.filter((w) => w.length === targetLen || targetLen > 4);
-      const list = filtered.length > 0 ? filtered : cat.words;
+      const filtered = wordsPool.filter((w) => w.length === targetLen || targetLen > 4);
+      const list = Array.from(new Set(filtered.length > 0 ? filtered : wordsPool)).sort();
+      dom.lexiconTitle.textContent = `${title} (${list.length} words)`;
+      dom.lexiconDesc.textContent = desc;
+      dom.lexiconWords.replaceChildren();
       for (const w of list) {
         const span = document.createElement('span');
         span.className = 'lexicon-chip';
@@ -473,6 +518,26 @@
 
     function closeLexicon() {
       if (dom.lexiconDialog && dom.lexiconDialog.open) dom.lexiconDialog.close();
+    }
+
+    function openCollection() {
+      if (!dom.collectionDialog || !storage.getOpenCollectionSummary) return;
+      const summary = storage.getOpenCollectionSummary(store, openCommissions);
+      ui.renderProofCollection(
+        dom.collectionRank,
+        dom.collectionMilestones,
+        dom.collectionGrid,
+        summary,
+        (commId) => {
+          closeCollection();
+          selectOpenCommission(commId);
+        }
+      );
+      if (typeof dom.collectionDialog.showModal === 'function') dom.collectionDialog.showModal();
+    }
+
+    function closeCollection() {
+      if (dom.collectionDialog && dom.collectionDialog.open) dom.collectionDialog.close();
     }
 
     function handleNext() {
@@ -503,6 +568,8 @@
     dom.btnEndless.addEventListener('click', () => startEndless());
     dom.btnGuide.addEventListener('click', openGuide);
     dom.btnGuideClose.addEventListener('click', closeGuide);
+    if (dom.btnProofs) dom.btnProofs.addEventListener('click', openCollection);
+    if (dom.btnCollectionClose) dom.btnCollectionClose.addEventListener('click', closeCollection);
     dom.btnLexiconClose.addEventListener('click', closeLexicon);
     dom.btnPreview.addEventListener('click', () => {
       showPreview = !showPreview;
@@ -535,6 +602,10 @@
 
     document.addEventListener('keydown', (ev) => {
       if (ev.isComposing) return;
+      if (dom.collectionDialog && dom.collectionDialog.open) {
+        if (ev.key === 'Escape') closeCollection();
+        return;
+      }
       if (dom.lexiconDialog && dom.lexiconDialog.open) {
         if (ev.key === 'Escape') closeLexicon();
         return;
@@ -567,6 +638,7 @@
 
       if (/^[a-zA-Z]$/.test(key)) {
         ev.preventDefault();
+        hoverPreview = null;
         handleLetterInput(key.toUpperCase());
         return;
       }

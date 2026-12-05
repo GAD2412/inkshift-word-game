@@ -170,20 +170,20 @@
       mode: 'open',
       variation: 'Structural',
       title: 'Thematic Ring',
-      challenge: 'Closed-loop discovery',
-      blurb: 'Change all 4 ring words into distinct words with at least 3 themed words (Animal/Object/Nature) and >= 2 pivots.',
+      challenge: '3-pivot closed loop',
+      blurb: 'Change all 4 ring words into distinct words, include at least 3 Animal/Object/Nature words, and change 3 distinct Brass Pivots.',
       rows: 3,
       cols: 3,
-      minPivots: 2,
+      minPivots: 3,
       distinctWords: true,
       minThemedWords: 3,
       par: 4,
       budget: 7,
       words: [
-        { id: 'T', label: 'Top', dir: 'H', r: 0, c: 0, start: 'ROT', category: null },
-        { id: 'B', label: 'Bottom', dir: 'H', r: 2, c: 0, start: 'WHY', category: null },
-        { id: 'L', label: 'Left', dir: 'V', r: 0, c: 0, start: 'RAW', category: null },
-        { id: 'R', label: 'Right', dir: 'V', r: 0, c: 2, start: 'TRY', category: null },
+        { id: 'T', label: 'Top', dir: 'H', r: 0, c: 0, start: 'BED', category: null },
+        { id: 'B', label: 'Bottom', dir: 'H', r: 2, c: 0, start: 'RUN', category: null },
+        { id: 'L', label: 'Left', dir: 'V', r: 0, c: 0, start: 'BAR', category: null },
+        { id: 'R', label: 'Right', dir: 'V', r: 0, c: 2, start: 'DEN', category: null },
       ],
     },
   ];
@@ -202,7 +202,18 @@
     );
   }
 
-  function evaluateOpenBoard(commission, state, layout, pivotShifts) {
+  function countChangedPivots(state, layout) {
+    let changed = 0;
+    let total = 0;
+    for (let i = 0; i < layout.cells.length; i++) {
+      if (!layout.cells[i].isPivot) continue;
+      total += 1;
+      if (state[i] !== layout.cells[i].start) changed += 1;
+    }
+    return { changed, total };
+  }
+
+  function evaluateOpenBoard(commission, state, layout) {
     const solver = getSolver();
     const words = solver.extractAllWords(state, layout);
     const wordChecks = [];
@@ -227,31 +238,102 @@
       });
     }
 
-    const pivotsOk = pivotShifts >= (commission.minPivots || 1);
-    let noStartOk = true;
-    if (commission.noStartLetters) {
-      for (let i = 0; i < layout.cells.length; i++) {
-        if (state[i] === layout.cells[i].start) {
-          noStartOk = false;
-          break;
-        }
-      }
+    const minPivots = commission.minPivots || 1;
+    const pivotInfo = countChangedPivots(state, layout);
+    const changedPivots = pivotInfo.changed;
+    const pivotsOk = changedPivots >= minPivots;
+
+    let changedCells = 0;
+    for (let i = 0; i < layout.cells.length; i++) {
+      if (state[i] !== layout.cells[i].start) changedCells += 1;
     }
+    const noStartOk = !commission.noStartLetters || changedCells === layout.cells.length;
 
     const distinctOk = !commission.distinctWords || new Set(words).size === words.length;
     const themedCount = words.filter(isAnyThemed).length;
     const themedOk = !commission.minThemedWords || themedCount >= commission.minThemedWords;
+
+    const objectives = [];
+    for (const wc of wordChecks) {
+      if (wc.category) {
+        const catName = CATEGORIES[wc.category] ? CATEGORIES[wc.category].name : wc.category;
+        objectives.push({
+          id: `word-${wc.id}`,
+          text: `${wc.label}: turn ${wc.start} into a different ${catName}`,
+          statusText: wc.ok ? `${wc.word} ✓` : wc.word,
+          done: wc.ok,
+          categoryKey: wc.category,
+        });
+      }
+    }
+
+    if (wordChecks.every((wc) => !wc.category)) {
+      const changedCount = wordChecks.filter((wc) => wc.changed).length;
+      objectives.push({
+        id: 'all-changed',
+        text: `Change all ${wordChecks.length} ring words from their starts`,
+        statusText: `${changedCount}/${wordChecks.length}`,
+        done: allWordsOk,
+        categoryKey: null,
+      });
+    }
+
+    objectives.push({
+      id: 'pivots',
+      text:
+        minPivots === 1
+          ? 'End with 1 Brass Pivot changed from its starting letter'
+          : `End with ${minPivots} distinct Brass Pivots changed from start`,
+      statusText: `${changedPivots}/${minPivots}`,
+      done: pivotsOk,
+      categoryKey: null,
+    });
+
+    if (commission.noStartLetters) {
+      objectives.push({
+        id: 'clean-slate',
+        text: 'Change every tile on the board from its start letter',
+        statusText: `${changedCells}/${layout.cells.length}`,
+        done: noStartOk,
+        categoryKey: null,
+      });
+    }
+
+    if (commission.minThemedWords) {
+      objectives.push({
+        id: 'themed',
+        text: `Include at least ${commission.minThemedWords} Animal, Object, or Nature words`,
+        statusText: `${themedCount}/${commission.minThemedWords}`,
+        done: themedOk,
+        categoryKey: 'THEMED',
+      });
+    }
+
+    if (commission.distinctWords) {
+      objectives.push({
+        id: 'distinct',
+        text: `Keep all ${words.length} words distinct`,
+        statusText: distinctOk ? 'Distinct ✓' : 'Duplicate',
+        done: distinctOk,
+        categoryKey: null,
+      });
+    }
 
     const solved = allWordsOk && pivotsOk && noStartOk && distinctOk && themedOk;
     return {
       solved,
       words,
       wordChecks,
+      changedPivots,
+      totalPivots: pivotInfo.total,
       pivotsOk,
+      changedCells,
+      totalCells: layout.cells.length,
       noStartOk,
       distinctOk,
       themedCount,
       themedOk,
+      objectives,
     };
   }
 
@@ -259,26 +341,25 @@
     const solver = getSolver();
     const options = opts || {};
     const wordSet = options.commonOnly === false ? dict.validSet : dict.commonSet;
-    const maxStates = options.maxStates || 60000;
+    const maxStates = options.maxStates || 180000;
+    const maxDist = options.maxDist !== undefined ? options.maxDist : commission.budget;
     const layout = solver.compileBoardLayout({
       id: commission.id,
       rows: commission.rows,
       cols: commission.cols,
       words: commission.words.map((w) => ({ ...w, target: w.start })),
     });
-    const minPivots = commission.minPivots || 1;
-    const startKey = `${layout.startState}|0`;
-    const visited = new Set([startKey]);
-    const queue = [{ state: layout.startState, pivots: 0, dist: 0, firstMove: null }];
+    const visited = new Set([layout.startState]);
+    const queue = [{ state: layout.startState, dist: 0, firstMove: null }];
     let head = 0;
     let minPar = null;
     const destinations = new Map();
 
     while (head < queue.length && visited.size < maxStates) {
       const cur = queue[head++];
-      if (minPar !== null && cur.dist > minPar + 2) break;
+      if (cur.dist > maxDist) break;
 
-      const ev = evaluateOpenBoard(commission, cur.state, layout, cur.pivots);
+      const ev = evaluateOpenBoard(commission, cur.state, layout);
       if (ev.solved) {
         if (minPar === null) minPar = cur.dist;
         if (!destinations.has(cur.state)) {
@@ -289,19 +370,18 @@
             firstMove: cur.firstMove,
           });
         }
+        // Gameplay auto-completes on win, so solved states are terminal.
         continue;
       }
 
+      if (cur.dist === maxDist) continue;
       const nbs = solver.getLegalNeighbors(cur.state, layout, wordSet);
       for (let i = 0; i < nbs.length; i++) {
         const nb = nbs[i];
-        const nextPivots = Math.min(minPivots, cur.pivots + (layout.cells[nb.cellIndex].isPivot ? 1 : 0));
-        const key = `${nb.state}|${nextPivots}`;
-        if (visited.has(key)) continue;
-        visited.add(key);
+        if (visited.has(nb.state)) continue;
+        visited.add(nb.state);
         queue.push({
           state: nb.state,
-          pivots: nextPivots,
           dist: cur.dist + 1,
           firstMove: cur.firstMove || nb,
         });

@@ -45,6 +45,9 @@
           <span id="endless-btn-label">Endless</span>
         </button>
         <span class="header-sep" aria-hidden="true"></span>
+        <button type="button" class="util-btn" id="btn-proofs" title="Open Printer's Proof Collection">
+          Proofs <span class="proofs-count" id="proofs-badge">0</span>
+        </button>
         <button type="button" class="util-btn" id="btn-guide" title="Open full guide, worked example, and controls">
           Guide
         </button>
@@ -222,6 +225,20 @@
       </div>
       <p class="lexicon-desc" id="lexicon-desc"></p>
       <div class="lexicon-words" id="lexicon-words"></div>
+    </div>
+  </dialog>
+
+  <dialog class="guide-dialog collection-dialog" id="collection-dialog" aria-labelledby="collection-title">
+    <div class="guide-inner">
+      <div class="guide-head">
+        <div>
+          <span class="puzzle-kicker" id="collection-rank">PRINTER'S PROOF BOOK</span>
+          <h2 id="collection-title" class="guide-heading">Discovered Proof Collection</h2>
+        </div>
+        <button type="button" class="desk-btn" id="btn-collection-close">Close <kbd>Esc</kbd></button>
+      </div>
+      <div class="milestone-strip" id="collection-milestones"></div>
+      <div class="collection-grid" id="collection-grid"></div>
     </div>
   </dialog>
 

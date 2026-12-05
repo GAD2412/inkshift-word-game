@@ -24,7 +24,7 @@
       ? { ...puzzle, words: puzzle.words.map((w) => ({ ...w, target: w.start })) }
       : puzzle;
     const layout = solver.compileBoardLayout(layoutPuzzle);
-    const openEval = isOpen && comm ? comm.evaluateOpenBoard(puzzle, layout.startState, layout, 0) : null;
+    const openEval = isOpen && comm ? comm.evaluateOpenBoard(puzzle, layout.startState, layout) : null;
     return {
       puzzle,
       isOpen,
@@ -187,7 +187,7 @@
 
     const comm = getCommissions();
     if (game.isOpen && comm) {
-      game.openEval = comm.evaluateOpenBoard(game.puzzle, game.state, game.layout, game.pivotShifts);
+      game.openEval = comm.evaluateOpenBoard(game.puzzle, game.state, game.layout);
       game.solved = game.openEval.solved;
     } else {
       game.solved = game.state === game.layout.targetState;
@@ -276,7 +276,7 @@
     game.selectedCell = last.cellIndex;
     const comm = getCommissions();
     if (game.isOpen && comm) {
-      game.openEval = comm.evaluateOpenBoard(game.puzzle, game.state, game.layout, game.pivotShifts);
+      game.openEval = comm.evaluateOpenBoard(game.puzzle, game.state, game.layout);
       game.solved = game.openEval.solved;
     } else {
       game.solved = game.state === game.layout.targetState;
@@ -308,37 +308,36 @@
     const solver = getSolver();
     const comm = getCommissions();
     if (!comm) return { found: false, title: 'Hint unavailable', message: 'Commissions module not loaded.' };
-    const minPivots = game.puzzle.minPivots || 1;
-    const startPivots = Math.min(minPivots, game.pivotShifts);
-    const q = [{ state: game.state, pivots: startPivots, firstMove: null }];
-    const vis = new Set([`${game.state}|${startPivots}`]);
+    const remainingBudget = Math.max(0, game.puzzle.budget - game.movesUsed);
+    const q = [{ state: game.state, dist: 0, firstMove: null }];
+    const vis = new Set([game.state]);
     let head = 0;
-    while (head < q.length && vis.size < 25000) {
+    while (head < q.length && vis.size < 45000) {
       const cur = q[head++];
-      const ev = comm.evaluateOpenBoard(game.puzzle, cur.state, game.layout, cur.pivots);
+      const ev = comm.evaluateOpenBoard(game.puzzle, cur.state, game.layout);
       if (ev.solved && cur.firstMove) {
         const m = cur.firstMove;
         const cell = game.layout.cells[m.cellIndex];
         const labels = cell.wordIndices.map((wi) => game.layout.words[wi].label).join(' & ');
+        const withinBudget = cur.dist <= remainingBudget;
         return {
           found: true,
           exact: revealExact,
+          withinBudget,
           cellIndex: m.cellIndex,
           letter: revealExact ? m.to : null,
           title: revealExact ? `Try ${m.from} → ${m.to}` : `Focus on ${labels}`,
           message: revealExact
-            ? `Change Row ${cell.r + 1} Col ${cell.c + 1} to ${m.to} (leads toward ${ev.words.join(' / ')}).`
+            ? `Change Row ${cell.r + 1} Col ${cell.c + 1} to ${m.to} (${withinBudget ? `${cur.dist} move${cur.dist === 1 ? '' : 's'} away` : `needs ${cur.dist} moves`}, toward ${ev.words.join(' / ')}).`
             : `Look at Row ${cell.r + 1} Col ${cell.c + 1}${cell.isPivot ? ' (❖ Brass Pivot)' : ''} to advance toward a valid commission.`,
         };
       }
       const nbs = solver.getLegalNeighbors(cur.state, game.layout, dict.commonSet);
       for (let i = 0; i < nbs.length; i++) {
         const nb = nbs[i];
-        const np = Math.min(minPivots, cur.pivots + (game.layout.cells[nb.cellIndex].isPivot ? 1 : 0));
-        const k = `${nb.state}|${np}`;
-        if (!vis.has(k)) {
-          vis.add(k);
-          q.push({ state: nb.state, pivots: np, firstMove: cur.firstMove || nb });
+        if (!vis.has(nb.state)) {
+          vis.add(nb.state);
+          q.push({ state: nb.state, dist: cur.dist + 1, firstMove: cur.firstMove || nb });
         }
       }
     }

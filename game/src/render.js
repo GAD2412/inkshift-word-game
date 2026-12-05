@@ -134,6 +134,7 @@
         const changed = ch !== cell.start;
         const classes = ['tile-btn'];
         if (cell.isPivot) classes.push('is-pivot');
+        if (cell.isPivot && changed) classes.push('is-pivot-changed');
         if (matched) classes.push('is-matched');
         else if (game.isOpen && changed) classes.push('is-open-changed');
         if (linkedSet.has(cellIdx)) classes.push('is-linked-word');
@@ -231,7 +232,9 @@
       for (const pw of hoverPreview) {
         const chip = el('div', 'goal-chip ' + (pw.valid ? 'is-preview-ok' : 'is-blocked'));
         chip.appendChild(el('span', 'goal-dir', `${pw.dir === 'H' ? '→' : '↓'} ${pw.label}`));
-        chip.appendChild(el('span', 'goal-words', pw.valid ? `${pw.before} → ${pw.after}` : `✗ ${pw.after}`));
+        chip.appendChild(
+          el('span', 'goal-words', pw.valid ? `${pw.before} → ${pw.after}` : `${pw.before} ✓ · Try: ✗ ${pw.after}`)
+        );
         container.appendChild(chip);
       }
       return;
@@ -260,8 +263,9 @@
       const arrow = w.dir === 'H' ? '→' : '↓';
       btn.appendChild(el('span', 'goal-dir', `${arrow} ${w.label}`));
       if (game.isOpen) {
-        const goalTag = oc && oc.category ? `[${oc.category}]` : '[NEW]';
-        btn.title = `${w.label}: ${w.current} → ${goalTag}`;
+        const catNames = { ANIMAL: 'Animal', OBJECT: 'Object', NATURE: 'Nature', ACTION: 'Action', FOOD: 'Food' };
+        const goalTag = oc && oc.category ? (catNames[oc.category] || oc.category) : 'New Word';
+        btn.title = `${w.label}: turn ${w.current} into ${goalTag}`;
         btn.appendChild(el('span', 'goal-words', `${w.current} → ${goalTag}`));
       } else {
         btn.title = `${w.label}: turn ${w.current} into ${w.target}`;
@@ -277,58 +281,113 @@
     }
 
     if (game.isOpen && game.openEval) {
+      const minP = game.puzzle.minPivots || 1;
       const pChip = el('div', 'goal-chip ' + (game.openEval.pivotsOk ? 'is-matched' : ''));
-      pChip.appendChild(el('span', 'goal-dir', '❖ PIVOT'));
-      pChip.appendChild(el('span', 'goal-words', `${game.pivotShifts}/${game.puzzle.minPivots || 1}`));
+      pChip.appendChild(el('span', 'goal-dir', '❖ PIVOTS'));
+      pChip.appendChild(el('span', 'goal-words', `${game.openEval.changedPivots}/${minP} shifted`));
       if (game.openEval.pivotsOk) pChip.appendChild(el('span', 'goal-check', '✓'));
       container.appendChild(pChip);
     }
   }
 
-  function renderOpenSpecPanel(container, game, store, onOpenLexicon) {
+  function renderOpenSpecPanel(container, game, store, onOpenLexicon, onOpenCollection) {
     container.replaceChildren();
     if (!game.isOpen || !game.openEval) return;
     const ev = game.openEval;
+    const catNames = { ANIMAL: 'Animal', OBJECT: 'Object', NATURE: 'Nature', ACTION: 'Action', FOOD: 'Food', THEMED: 'Theme Words' };
 
     const list = el('div', 'open-spec-list');
-    for (const wc of ev.wordChecks) {
-      const row = el('div', 'open-spec-row' + (wc.ok ? ' is-ok' : ''));
+    for (const obj of ev.objectives || []) {
+      const row = el('div', 'open-spec-row' + (obj.done ? ' is-ok' : ''));
       const left = el('div', 'open-spec-left');
-      left.appendChild(el('span', 'word-status-label', wc.label));
-      left.appendChild(el('strong', null, wc.word));
+      left.appendChild(el('span', 'open-obj-check', obj.done ? '✓' : '○'));
+      left.appendChild(el('span', 'open-obj-text', obj.text));
       row.appendChild(left);
 
-      if (wc.category) {
-        const catBtn = el('button', 'cat-link-btn', `${wc.category} ↗`);
+      const right = el('div', 'open-spec-right');
+      right.appendChild(el('span', 'open-rule-tag' + (obj.done ? ' is-ok' : ''), obj.statusText));
+      if (obj.categoryKey) {
+        const catBtn = el('button', 'cat-link-btn', `${catNames[obj.categoryKey] || obj.categoryKey} ↗`);
         catBtn.type = 'button';
-        catBtn.title = `View accepted ${wc.category} words`;
-        catBtn.addEventListener('click', () => onOpenLexicon(wc.category));
-        row.appendChild(catBtn);
-      } else {
-        row.appendChild(el('span', 'open-rule-tag', wc.changed ? 'NEW ✓' : 'CHANGE'));
+        catBtn.title = `View accepted ${catNames[obj.categoryKey] || obj.categoryKey} words`;
+        catBtn.addEventListener('click', () => onOpenLexicon(obj.categoryKey));
+        right.appendChild(catBtn);
       }
+      row.appendChild(right);
       list.appendChild(row);
     }
     container.appendChild(list);
 
-    const constraints = el('div', 'open-constraints');
-    const c1 = el('span', 'constraint-pill' + (ev.pivotsOk ? ' is-ok' : ''), `❖ Pivots: ${game.pivotShifts}/${game.puzzle.minPivots || 1}`);
-    constraints.appendChild(c1);
-    if (game.puzzle.noStartLetters) {
-      constraints.appendChild(el('span', 'constraint-pill' + (ev.noStartOk ? ' is-ok' : ''), ev.noStartOk ? '0 Start Letters ✓' : 'Change All Tiles'));
-    }
-    if (game.puzzle.minThemedWords) {
-      constraints.appendChild(el('span', 'constraint-pill' + (ev.themedOk ? ' is-ok' : ''), `Themed: ${ev.themedCount}/${game.puzzle.minThemedWords}`));
-    }
-    container.appendChild(constraints);
-
     const rec = store.open && store.open[game.puzzle.id];
     const foundWords = rec && Array.isArray(rec.discoveredWords) ? rec.discoveredWords : [];
-    const disc = el('div', 'open-discovered');
-    disc.textContent = foundWords.length > 0
-      ? `Discovered (${foundWords.length}): ${foundWords.slice(-3).join(' · ')}`
-      : 'Multiple valid solutions exist—discover your own route.';
-    container.appendChild(disc);
+    const discBar = el('div', 'open-discovered-bar');
+    const discTxt = el('span', 'open-discovered');
+    discTxt.textContent = foundWords.length > 0
+      ? `${foundWords.length} unique proof${foundWords.length === 1 ? '' : 's'} printed: ${foundWords.slice(-2).join(' · ')}`
+      : 'Multiple valid solutions exist — print your own proof.';
+    discBar.appendChild(discTxt);
+    if (onOpenCollection) {
+      const bookBtn = el('button', 'cat-link-btn', 'Proof Book ↗');
+      bookBtn.type = 'button';
+      bookBtn.addEventListener('click', onOpenCollection);
+      discBar.appendChild(bookBtn);
+    }
+    container.appendChild(discBar);
+  }
+
+  function renderProofCollection(rankEl, milestonesEl, gridEl, summary, onSelectCommission) {
+    if (rankEl) {
+      rankEl.textContent = summary.currentRank
+        ? `RANK: ${summary.currentRank.title.toUpperCase()} · ${summary.totalProofs} PROOFS`
+        : `PRINTER'S PROOF BOOK · ${summary.totalProofs} PROOFS`;
+    }
+    if (milestonesEl) {
+      milestonesEl.replaceChildren();
+      for (const m of summary.milestones) {
+        const pill = el('div', 'milestone-card' + (m.unlocked ? ' is-unlocked' : ''));
+        pill.appendChild(el('strong', null, `${m.unlocked ? '★ ' : ''}${m.title}`));
+        pill.appendChild(el('span', null, m.desc));
+        milestonesEl.appendChild(pill);
+      }
+    }
+    if (gridEl) {
+      gridEl.replaceChildren();
+      for (const entry of summary.perCommission) {
+        const card = el('section', 'specimen-group');
+        const head = el('div', 'specimen-head');
+        const titleWrap = el('div');
+        titleWrap.appendChild(el('span', 'specimen-id', `${entry.commission.id} · ${entry.commission.variation}`));
+        titleWrap.appendChild(el('h3', 'specimen-title', entry.commission.title));
+        head.appendChild(titleWrap);
+
+        const playBtn = el('button', 'desk-btn', entry.count > 0 ? 'Try Another Route' : 'Open Commission');
+        playBtn.type = 'button';
+        playBtn.addEventListener('click', () => onSelectCommission(entry.commission.id));
+        head.appendChild(playBtn);
+        card.appendChild(head);
+
+        const list = el('div', 'specimen-cards');
+        if (entry.items.length === 0) {
+          const empty = el('div', 'specimen-sealed', 'No proof printed yet — undiscovered combinations remain sealed.');
+          list.appendChild(empty);
+        } else {
+          for (const item of entry.items) {
+            const pCard = el('div', 'specimen-card');
+            pCard.appendChild(el('div', 'specimen-words', item.words));
+            const meta = [];
+            if (item.medal) meta.push(item.medal.toUpperCase());
+            if (item.bestMoves) meta.push(`${item.bestMoves} moves`);
+            if (item.cleanProof) meta.push('CLEAN');
+            pCard.appendChild(el('div', 'specimen-meta', meta.join(' · ') || 'PRINTED'));
+            list.appendChild(pCard);
+          }
+          const sealed = el('div', 'specimen-sealed-mini', '+ More undiscovered routes remain');
+          list.appendChild(sealed);
+        }
+        card.appendChild(list);
+        gridEl.appendChild(card);
+      }
+    }
   }
 
   function renderWordStatuses(container, words) {
@@ -417,6 +476,8 @@
         if (onHoverLetter) {
           btn.addEventListener('mouseenter', () => onHoverLetter(ch));
           btn.addEventListener('mouseleave', () => onHoverLetter(null));
+          btn.addEventListener('focus', () => onHoverLetter(ch));
+          btn.addEventListener('blur', () => onHoverLetter(null));
         }
         rowEl.appendChild(btn);
       }
@@ -466,6 +527,7 @@
     renderBoard,
     renderBoardGoals,
     renderOpenSpecPanel,
+    renderProofCollection,
     renderTargetMiniGrid,
     renderWordStatuses,
     renderFeedback,

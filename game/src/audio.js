@@ -87,6 +87,15 @@
     tone(783.99, 0.34, 'sine', 0.09, 0.21);
   }
 
+  function playProofStamp() {
+    mechanicalClick(0.065, 580, 0.09);
+    mechanicalClick(0.04, 1450, 0.05);
+    tone(329.63, 0.14, 'triangle', 0.08, 0.03);
+    tone(493.88, 0.16, 'triangle', 0.08, 0.09);
+    tone(659.25, 0.22, 'sine', 0.09, 0.16);
+    tone(987.77, 0.32, 'sine', 0.07, 0.23);
+  }
+
   function setMuted(next) {
     muted = Boolean(next);
     return muted;
@@ -102,6 +111,7 @@
     playPivotShift,
     playBlocked,
     playSolved,
+    playProofStamp,
     setMuted,
     isMuted,
   };

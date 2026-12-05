@@ -212,17 +212,38 @@ for (const f of srcFiles) {
   assert.equal(p1Game.lastFeedback.changedTo, 'I');
   assert.equal(p1Game.lastFeedback.affectedCellIndices.length, 5);
 
-  // Verify V3 Open Press commissions, multi-goal BFS, two-stage hints, and multi-destination storage
+  // Verify V3.1 Open Press commissions, exact commonPar === validPar, non-exploitability, and Proof Collection
   const commissions = require(path.join(rootDir, 'game/src/commissions.js'));
+  const solverMod = require(path.join(rootDir, 'game/src/solver.js'));
+  const { revalidateOpenStore, getOpenCollectionSummary } = require(path.join(rootDir, 'game/src/storage.js'));
   assert.equal(commissions.OPEN_COMMISSIONS.length, 6, 'Must have 6 Open Press commissions');
   for (const comm of commissions.OPEN_COMMISSIONS) {
-    const res = commissions.solveOpenCommission(comm, dict, { commonOnly: true });
-    assert.equal(res.solvable, true, `Commission ${comm.id} must be solvable`);
-    assert.equal(res.par, comm.par, `Commission ${comm.id} par ${res.par} != ${comm.par}`);
-    assert.ok(res.distinctDestinations >= 10, `Commission ${comm.id} must offer >= 10 distinct destinations`);
+    const resCommon = commissions.solveOpenCommission(comm, dict, { commonOnly: true });
+    const resValid = commissions.solveOpenCommission(comm, dict, { commonOnly: false });
+    assert.equal(resCommon.solvable, true, `Commission ${comm.id} must be solvable`);
+    assert.equal(resCommon.par, comm.par, `Commission ${comm.id} commonPar ${resCommon.par} != ${comm.par}`);
+    assert.equal(resValid.par, comm.par, `Commission ${comm.id} validPar ${resValid.par} != ${comm.par}`);
+    assert.ok(resCommon.distinctDestinations >= 10, `Commission ${comm.id} must offer >= 10 distinct destinations`);
   }
 
-  // Verify Open Press play + multi-route discovery tracking
+  // Verify non-exploitability: toggling 1 pivot on OP-5 must NOT satisfy minPivots=2, and reverting pivot decrements changedPivots
+  {
+    const op5 = commissions.OPEN_COMMISSIONS.find((c) => c.id === 'OP-5');
+    const g = createGameState(op5);
+    assert.equal(g.openEval.changedPivots, 0);
+    // Pivot idx 4 is 'P' in TOP/PRY -> 'T' (TOT/TRY)
+    const r1 = tryChangeLetter(g, 4, 'T', dict, 1000);
+    assert.equal(r1.ok, true);
+    assert.equal(g.openEval.changedPivots, 1);
+    assert.equal(g.openEval.pivotsOk, false);
+    // Revert same pivot back to 'P' -> changedPivots must drop back to 0!
+    const r2 = tryChangeLetter(g, 4, 'P', dict, 2000);
+    assert.equal(r2.ok, true);
+    assert.equal(g.openEval.changedPivots, 0);
+    assert.equal(g.openEval.pivotsOk, false);
+  }
+
+  // Verify Open Press play + multi-route discovery tracking + Proof Collection + legacy revalidation
   {
     const mem = { _d: {}, getItem(k) { return this._d[k] ?? null; }, setItem(k, v) { this._d[k] = v; } };
     let st = loadStore(mem);
@@ -236,6 +257,7 @@ for (const f of srcFiles) {
     assert.equal(opGame.solved, true);
     st = recordPuzzleCompletion(st, opGame, 'gold', mem);
     assert.equal(st.open['OP-1'].discoveredStates.length, 1);
+    assert.ok(st.open['OP-1'].proofs[opGame.state]);
 
     // Route 2: DOG / MOP (pivot idx 1: A->O, idx 0: C->D, idx 2: T->G)
     opGame = createGameState(commissions.OPEN_COMMISSIONS[0]);
@@ -246,9 +268,18 @@ for (const f of srcFiles) {
     st = recordPuzzleCompletion(st, opGame, 'silver', mem);
     assert.equal(st.open['OP-1'].discoveredStates.length, 2);
     assert.equal(getOverallSummary(st, CURATED_PUZZLES).openDiscoveries, 2);
+
+    // Inject invalid legacy OP-6 state and verify revalidateOpenStore quarantines it
+    st.open['OP-6'] = { bestMoves: 4, medal: 'gold', discoveredStates: ['INVALID99'], discoveredWords: ['COT × WHY × CAW × TRY'] };
+    revalidateOpenStore(st, commissions.OPEN_COMMISSIONS, solverMod, commissions.evaluateOpenBoard, mem);
+    assert.equal(st.open['OP-6'], undefined);
+    const col = getOpenCollectionSummary(st, commissions.OPEN_COMMISSIONS);
+    assert.equal(col.totalProofs, 2);
+    assert.equal(col.milestones[0].unlocked, true);
+    assert.equal(col.milestones[1].unlocked, false);
   }
 
-  console.log('PHASE 3 (V3) VERIFICATION PASSED:', {
+  console.log('PHASE 3 (V3.1) VERIFICATION PASSED:', {
   chapters: CHAPTERS.length,
   curatedPuzzles: CURATED_PUZZLES.length,
   openCommissions: commissions.OPEN_COMMISSIONS.length,
