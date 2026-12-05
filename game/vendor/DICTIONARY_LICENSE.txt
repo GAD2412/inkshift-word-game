@@ -1,0 +1,15 @@
+DICTIONARY ATTRIBUTION AND LICENSE
+==================================
+Files used: 3esl.txt and 2of4brif.txt from the 12Dicts / Alt12Dicts English word lists
+Author: Alan Beale (packaged by Kevin Atkinson, Version 2020.12.07)
+Source: https://github.com/en-wl/wordlist/tree/master/alt12dicts (wordlist.aspell.net)
+License: Public Domain
+
+Original notice from alt12dicts/README:
+"All of these files have been explicitly placed in the Public Domain by Alan Beale."
+
+Filtering applied for INKSHIFT:
+- Restricted to lowercase 3-to-5-letter alphabetic words (/^[a-z]{3,5}$/)
+- Excludes capitalized proper nouns, abbreviations, hyphenated forms, and profanity.
+- Common target/hint tier (3esl): 4085 words
+- Accepted valid tier (3esl + 2of4brif): 7446 words

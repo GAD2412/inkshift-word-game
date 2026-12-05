@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>INKSHIFT — Intersecting Word-Transformation Puzzle</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./vendor/dictionary.min.js"></script>
+  <script defer src="./src/dictionary.js"></script>
+  <script defer src="./src/solver.js"></script>
+  <script defer src="./src/puzzles.js"></script>
+  <script defer src="./src/engine.js"></script>
+  <script defer src="./src/audio.js"></script>
+  <script defer src="./src/render.js"></script>
+  <script defer src="./src/main.js"></script>
+</head>
+<body>
+  <div class="workshop-shell">
+    <header class="masthead">
+      <div class="brand-block">
+        <div class="brand-row">
+          <h1 class="brand-title">INKSHIFT</h1>
+          <span class="edition-badge">PLAYABLE PROTOTYPE · 5 PROOFS</span>
+        </div>
+        <p class="brand-sub">Change one letter at a time. <strong>Brass Pivots (&#x2756;)</strong> transform intersecting words simultaneously.</p>
+      </div>
+
+      <nav class="puzzle-tabs" id="puzzle-tabs" aria-label="Puzzle selector"></nav>
+
+      <div class="header-metrics">
+        <div class="metric-pill" id="move-counter" aria-label="Move counter">
+          <span class="metric-label">MOVES</span>
+          <span class="metric-value" id="move-value">0 / 5</span>
+          <span class="metric-par" id="par-value">PAR 3</span>
+        </div>
+        <button type="button" class="icon-btn" id="btn-sound" aria-pressed="false" title="Toggle workshop audio">
+          <span id="sound-label">Sound: On</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="workshop-grid">
+      <section class="chase-stage" aria-label="Puzzle board">
+        <div class="puzzle-banner">
+          <div>
+            <span class="puzzle-kicker" id="puzzle-kicker">PROOF 01</span>
+            <h2 class="puzzle-title" id="puzzle-title">First Proof</h2>
+          </div>
+          <span class="challenge-tag" id="puzzle-challenge">Shared-letter transformation</span>
+        </div>
+
+        <div class="board-well">
+          <div class="board-frame" id="board-grid" role="grid" aria-label="Intersecting letter tiles"></div>
+        </div>
+
+        <div class="feedback-bar" id="feedback-bar" data-kind="info" role="status" aria-live="polite">
+          <div class="feedback-head">
+            <span class="feedback-badge" id="feedback-badge">READY</span>
+            <strong class="feedback-title" id="feedback-title">First Proof</strong>
+          </div>
+          <p class="feedback-detail" id="feedback-detail"></p>
+          <div class="feedback-words" id="feedback-words"></div>
+        </div>
+
+        <div class="controls-dock" id="controls-dock">
+          <div class="letter-tray" id="letter-tray" role="group" aria-label="Letter keys A to Z"></div>
+
+          <div class="action-row">
+            <button type="button" class="action-btn" id="btn-undo" title="Undo last move (Ctrl+Z or Cmd+Z)">
+              Undo <kbd>Ctrl/&#x2318;Z</kbd>
+            </button>
+            <button type="button" class="action-btn" id="btn-restart" title="Restart puzzle (Alt+R)">
+              Restart <kbd>Alt+R</kbd>
+            </button>
+            <button type="button" class="action-btn action-hint" id="btn-hint" title="Educational hint (Alt+H)">
+              Hint <kbd>Alt+H</kbd>
+            </button>
+            <button type="button" class="action-btn action-primary" id="btn-next" hidden>
+              Next Proof &rarr;
+            </button>
+          </div>
+        </div>
+
+        <section class="completion-stamp" id="completion-stamp" hidden aria-label="Proof completed">
+          <div class="stamp-left">
+            <span class="stamp-seal" id="stamp-seal">GOLD PROOF</span>
+            <div>
+              <h3 class="stamp-heading" id="stamp-heading">Proof Approved!</h3>
+              <p class="stamp-summary" id="stamp-summary"></p>
+            </div>
+          </div>
+          <div class="stamp-actions">
+            <button type="button" class="action-btn" id="btn-replay">Replay</button>
+            <button type="button" class="action-btn action-primary" id="btn-stamp-next">Next Proof &rarr;</button>
+          </div>
+        </section>
+      </section>
+
+      <aside class="editorial-rail" aria-label="Target proof, rules, and move trail">
+        <section class="rail-card target-card">
+          <div class="card-head">
+            <h3>TARGET PROOF</h3>
+            <span class="card-note">Goal configuration</span>
+          </div>
+          <div class="target-split">
+            <div class="mini-board" id="target-mini-grid" aria-label="Target board preview"></div>
+            <ul class="word-status-list" id="word-status-list"></ul>
+          </div>
+        </section>
+
+        <section class="rail-card rules-card">
+          <div class="card-head">
+            <h3>HOW TO PLAY</h3>
+            <span class="card-note">30-second brief</span>
+          </div>
+          <ol class="rules-list">
+            <li>Pick any tile and type <strong>A&ndash;Z</strong> to swap one letter.</li>
+            <li><strong>All words</strong> passing through that tile must stay valid English words.</li>
+            <li><span class="inline-pivot">&#x2756; Brass Pivots</span> link intersecting words&mdash;changing a pivot shifts <strong>every linked word in 1 move</strong>.</li>
+            <li>Stage outer letters first (and take detours if needed) to unlock a pivot.</li>
+          </ol>
+          <div class="example-strip">
+            <span class="ex-step">CAT/MAP</span>
+            <span class="ex-arrow">&rarr;</span>
+            <span class="ex-step">HAT/MAX</span>
+            <span class="ex-arrow">&rarr;</span>
+            <span class="ex-step ex-pivot">&#x2756; HIT/MIX</span>
+          </div>
+          <p class="controls-footnote">
+            <strong>Controls:</strong> Click tile or <kbd>Arrows</kbd>/<kbd>Tab</kbd> &middot; Type <kbd>A&ndash;Z</kbd> &middot; <kbd>Ctrl/&#x2318;Z</kbd> Undo &middot; <kbd>Alt+R</kbd> Restart &middot; <kbd>Alt+H</kbd> Hint
+          </p>
+        </section>
+
+        <section class="rail-card trail-card">
+          <div class="card-head">
+            <h3>PROOF TRAIL</h3>
+            <span class="card-note" id="trail-count">0 moves</span>
+          </div>
+          <ol class="trail-list" id="trail-list">
+            <li class="trail-empty">Make your first move to record the proof.</li>
+          </ol>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <p class="sr-only" id="a11y-status" role="status" aria-live="polite"></p>
+</body>
+</html>
