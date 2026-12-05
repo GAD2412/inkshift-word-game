@@ -259,7 +259,7 @@
         const catName = CATEGORIES[wc.category] ? CATEGORIES[wc.category].name : wc.category;
         objectives.push({
           id: `word-${wc.id}`,
-          text: `${wc.label}: turn ${wc.start} into a different ${catName}`,
+          text: `${wc.label}: ${wc.start} → ${catName}`,
           statusText: wc.ok ? `${wc.word} ✓` : wc.word,
           done: wc.ok,
           categoryKey: wc.category,
@@ -271,7 +271,7 @@
       const changedCount = wordChecks.filter((wc) => wc.changed).length;
       objectives.push({
         id: 'all-changed',
-        text: `Change all ${wordChecks.length} ring words from their starts`,
+        text: `Change all ${wordChecks.length} ring words`,
         statusText: `${changedCount}/${wordChecks.length}`,
         done: allWordsOk,
         categoryKey: null,
@@ -282,8 +282,8 @@
       id: 'pivots',
       text:
         minPivots === 1
-          ? 'End with 1 Brass Pivot changed from its starting letter'
-          : `End with ${minPivots} distinct Brass Pivots changed from start`,
+          ? 'Change 1 ❖ Brass Pivot from start'
+          : `Change ${minPivots} distinct ❖ Pivots from start`,
       statusText: `${changedPivots}/${minPivots}`,
       done: pivotsOk,
       categoryKey: null,
@@ -292,7 +292,7 @@
     if (commission.noStartLetters) {
       objectives.push({
         id: 'clean-slate',
-        text: 'Change every tile on the board from its start letter',
+        text: 'Change every tile from start',
         statusText: `${changedCells}/${layout.cells.length}`,
         done: noStartOk,
         categoryKey: null,
@@ -302,7 +302,7 @@
     if (commission.minThemedWords) {
       objectives.push({
         id: 'themed',
-        text: `Include at least ${commission.minThemedWords} Animal, Object, or Nature words`,
+        text: `${commission.minThemedWords}+ Animal, Object, or Nature`,
         statusText: `${themedCount}/${commission.minThemedWords}`,
         done: themedOk,
         categoryKey: 'THEMED',
@@ -312,7 +312,7 @@
     if (commission.distinctWords) {
       objectives.push({
         id: 'distinct',
-        text: `Keep all ${words.length} words distinct`,
+        text: `All ${words.length} words distinct`,
         statusText: distinctOk ? 'Distinct ✓' : 'Duplicate',
         done: distinctOk,
         categoryKey: null,

@@ -162,8 +162,8 @@
       }
       dom.overall.textContent =
         mode === 'open'
-          ? `${overall.openSolved || 0}/${openCommissions.length} OPEN (${overall.openDiscoveries || 0} FOUND) · ${overall.total} PROOFS`
-          : `${overall.solved}/${overall.total} PROOFS · ${openCommissions.length} OPEN`;
+          ? `${overall.openDiscoveries || 0} PROOFS · ${overall.openSolved || 0}/${openCommissions.length} OPEN`
+          : `${overall.solved}/${overall.total} PROOFS`;
       dom.btnChapters.classList.toggle('is-active', mode === 'chapters');
       dom.btnOpen.classList.toggle('is-active', mode === 'open');
       dom.btnDaily.classList.toggle('is-active', mode === 'daily');
