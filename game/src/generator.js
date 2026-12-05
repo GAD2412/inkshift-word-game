@@ -217,19 +217,38 @@
 
   function generateEndlessPuzzle(index, dict) {
     const n = Number(index) || 1;
-    const p = generatePuzzleFromSeed(`INKSHIFT-ENDLESS-${n}`, dict, {
-      id: `endless-${n}`,
-      title: `Endless Press #${n}`,
-      blurb: 'Procedurally generated & BFS-verified with common English vocabulary.',
-      minPar: 4,
-      maxPar: 7,
-    });
-    if (p) {
-      p.isEndless = true;
-      p.endlessIndex = n;
-      return p;
+    for (let retry = 0; retry < 5; retry++) {
+      const seedKey = `INKSHIFT-ENDLESS-${n + retry * 1000}`;
+      const p = generatePuzzleFromSeed(seedKey, dict, {
+        id: `endless-${n}`,
+        title: `Endless Press #${n}`,
+        blurb: 'Procedurally generated & BFS-verified with common English vocabulary.',
+        minPar: 4,
+        maxPar: 7,
+      });
+      if (p) {
+        p.isEndless = true;
+        p.endlessIndex = n;
+        return p;
+      }
     }
-    return generateEndlessPuzzle(n + 1000, dict);
+    // Bounded deterministic fallback so Endless Press never recurses or fails
+    return {
+      id: `endless-${n}`,
+      isEndless: true,
+      endlessIndex: n,
+      title: `Endless Press #${n}`,
+      challenge: 'Generated pivot proof',
+      blurb: 'Fallback verified puzzle when seed budget is exhausted.',
+      rows: 3,
+      cols: 3,
+      par: 5,
+      budget: 8,
+      words: [
+        { id: 'A', label: 'Across', dir: 'H', r: 1, c: 0, start: 'NOD', target: 'RAP' },
+        { id: 'D', label: 'Down', dir: 'V', r: 0, c: 1, start: 'ROB', target: 'RAW' },
+      ],
+    };
   }
 
   root.InkshiftGenerator = {

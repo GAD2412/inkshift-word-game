@@ -172,6 +172,11 @@ for (const p of CURATED_PUZZLES.filter((x) => x.chapterId === 3)) {
     assert.ok(Date.now() - t0 < 100, `Endless #${seed} exceeded 100ms`);
     assert.ok(ep.par >= 4 && ep.par <= 7);
   }
+  // Safe bounded fallback when dictionary cannot yield generated puzzles
+  const emptyDict = createDictionary({ common: 'NOD ROB RAP RAW', extra: '' });
+  const fallbackEp = generateEndlessPuzzle(1, emptyDict);
+  assert.equal(fallbackEp.isEndless, true);
+  assert.equal(fallbackEp.words[0].start, 'NOD');
 }
 
 // 8. Storage persistence check
