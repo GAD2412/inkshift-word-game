@@ -9,6 +9,7 @@
   <script defer src="./src/dictionary.js"></script>
   <script defer src="./src/solver.js"></script>
   <script defer src="./src/puzzles.js"></script>
+  <script defer src="./src/commissions.js"></script>
   <script defer src="./src/generator.js"></script>
   <script defer src="./src/engine.js"></script>
   <script defer src="./src/storage.js"></script>
@@ -28,8 +29,12 @@
       </div>
 
       <div class="mode-controls">
-        <button type="button" class="mode-btn is-active" id="btn-chapters" title="Return to curated 6-chapter progression">
+        <button type="button" class="mode-btn is-active" id="btn-chapters" title="Curated 6-chapter progression">
           Chapters
+        </button>
+        <button type="button" class="mode-btn mode-open" id="btn-open" title="Open Press: multi-goal creative commissions">
+          <span class="mode-dot" aria-hidden="true"></span>
+          <span id="open-btn-label">Open Press</span>
         </button>
         <button type="button" class="mode-btn mode-daily" id="btn-daily" title="Play today's offline deterministic Daily Edition">
           <span class="mode-dot" aria-hidden="true"></span>
@@ -79,6 +84,7 @@
         </div>
 
         <div class="board-stage">
+          <div class="onboard-banner" id="onboard-banner" hidden></div>
           <div class="board-frame" id="board-grid" role="grid" aria-label="Intersecting letter tiles"></div>
           <div class="board-goal-strip" id="board-goal-strip" aria-label="Word objectives"></div>
         </div>
@@ -95,6 +101,12 @@
             </button>
             <button type="button" class="desk-btn desk-btn-hint" id="btn-hint" title="Two-stage educational hint (Alt+H)">
               Hint <kbd>Alt+H</kbd>
+            </button>
+            <button type="button" class="desk-btn desk-btn-toggle" id="btn-preview" aria-pressed="true" title="Preview affected words on key hover">
+              Preview: On
+            </button>
+            <button type="button" class="desk-btn desk-btn-toggle" id="btn-guides" aria-pressed="true" title="Toggle target-letter indicators on tiles">
+              Guides: On
             </button>
             <button type="button" class="desk-btn desk-btn-primary" id="btn-next" hidden>
               Next Proof &rarr;
@@ -129,29 +141,19 @@
           <div class="callout-headline" id="feedback-title">First Proof</div>
           <p class="callout-detail" id="feedback-detail"></p>
           <div class="callout-transforms" id="feedback-words"></div>
+          <div class="word-note-bar" id="word-note-bar" hidden></div>
         </section>
 
         <section class="sheet-section target-section">
           <div class="section-head">
-            <h3>TARGET PROOF</h3>
+            <h3 id="target-section-title">TARGET PROOF</h3>
             <span class="section-note" id="puzzle-challenge">Shared-letter transformation</span>
           </div>
-          <div class="target-split">
+          <div class="target-split" id="target-split">
             <div class="mini-board" id="target-mini-grid" aria-label="Target board preview"></div>
             <ul class="word-status-list" id="word-status-list"></ul>
           </div>
-        </section>
-
-        <section class="sheet-section rules-section">
-          <div class="section-head">
-            <h3>CORE RULES</h3>
-            <button type="button" class="inline-link-btn" id="btn-guide-inline">Full Guide &rarr;</button>
-          </div>
-          <ul class="compact-rules">
-            <li>Type <strong>A&ndash;Z</strong> to change any letter; <strong>all affected words</strong> must remain valid.</li>
-            <li><span class="pivot-chip">&#x2756; Brass Pivots</span> transform every intersecting word in <strong>1 move</strong>.</li>
-            <li>Stage outer letters (or take detours) before shifting a locked pivot.</li>
-          </ul>
+          <div class="open-spec-panel" id="open-spec-panel" hidden></div>
         </section>
 
         <section class="sheet-section trail-section">
@@ -163,6 +165,10 @@
             <li class="trail-empty">Your committed transformations appear here.</li>
           </ol>
         </section>
+
+        <div class="sheet-rule-footer">
+          Every move keeps all affected words valid &middot; <strong>&#x2756; Pivots</strong> shift linked words in 1 move.
+        </div>
       </aside>
     </main>
   </div>
@@ -202,6 +208,20 @@
           </p>
         </div>
       </div>
+    </div>
+  </dialog>
+
+  <dialog class="guide-dialog" id="lexicon-dialog" aria-labelledby="lexicon-title">
+    <div class="guide-inner">
+      <div class="guide-head">
+        <div>
+          <span class="puzzle-kicker">OPEN PRESS LEXICON</span>
+          <h2 id="lexicon-title" class="guide-heading">Accepted Words</h2>
+        </div>
+        <button type="button" class="desk-btn" id="btn-lexicon-close">Close <kbd>Esc</kbd></button>
+      </div>
+      <p class="lexicon-desc" id="lexicon-desc"></p>
+      <div class="lexicon-words" id="lexicon-words"></div>
     </div>
   </dialog>
 

@@ -32,27 +32,55 @@
     osc.stop(now + duration + 0.02);
   }
 
+  function mechanicalClick(duration, freq, gainVal) {
+    const audio = ensureContext();
+    if (!audio) return;
+    const len = Math.max(1, Math.floor(audio.sampleRate * duration));
+    const buf = audio.createBuffer(1, len, audio.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+    }
+    const src = audio.createBufferSource();
+    src.buffer = buf;
+    const filter = audio.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freq || 1400, audio.currentTime);
+    filter.Q.setValueAtTime(1.8, audio.currentTime);
+    const gain = audio.createGain();
+    gain.gain.setValueAtTime(gainVal || 0.055, audio.currentTime);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(audio.destination);
+    src.start();
+  }
+
   function playSelect() {
-    tone(420, 0.05, 'sine', 0.03, 0);
+    mechanicalClick(0.018, 1900, 0.025);
+    tone(420, 0.045, 'sine', 0.025, 0);
   }
 
   function playValidStep() {
-    tone(330, 0.08, 'triangle', 0.07, 0);
-    tone(495, 0.09, 'triangle', 0.06, 0.045);
+    mechanicalClick(0.032, 1300, 0.05);
+    tone(330, 0.08, 'triangle', 0.065, 0);
+    tone(495, 0.09, 'triangle', 0.055, 0.045);
   }
 
   function playPivotShift() {
+    mechanicalClick(0.045, 950, 0.07);
     tone(392, 0.14, 'triangle', 0.09, 0);
     tone(523.25, 0.16, 'triangle', 0.09, 0.055);
     tone(783.99, 0.24, 'sine', 0.07, 0.11);
   }
 
   function playBlocked() {
+    mechanicalClick(0.038, 420, 0.05);
     tone(175, 0.11, 'sawtooth', 0.045, 0);
     tone(145, 0.13, 'sawtooth', 0.04, 0.055);
   }
 
   function playSolved() {
+    mechanicalClick(0.05, 1100, 0.06);
     tone(392, 0.14, 'triangle', 0.08, 0);
     tone(493.88, 0.14, 'triangle', 0.08, 0.07);
     tone(587.33, 0.16, 'triangle', 0.08, 0.14);

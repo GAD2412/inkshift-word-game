@@ -5,6 +5,10 @@
     return root.InkshiftSolver || (typeof require !== 'undefined' ? require('./solver.js') : null);
   }
 
+  function getCommissions() {
+    return root.InkshiftCommissions || (typeof require !== 'undefined' ? require('./commissions.js') : null);
+  }
+
   function firstEditableCell(layout, state) {
     for (let i = 0; i < layout.cells.length; i++) {
       if (state[i] !== layout.targetState[i]) return i;
@@ -14,12 +18,19 @@
 
   function createGameState(puzzle) {
     const solver = getSolver();
-    const layout = solver.compileBoardLayout(puzzle);
+    const comm = getCommissions();
+    const isOpen = puzzle.mode === 'open';
+    const layoutPuzzle = isOpen
+      ? { ...puzzle, words: puzzle.words.map((w) => ({ ...w, target: w.start })) }
+      : puzzle;
+    const layout = solver.compileBoardLayout(layoutPuzzle);
+    const openEval = isOpen && comm ? comm.evaluateOpenBoard(puzzle, layout.startState, layout, 0) : null;
     return {
       puzzle,
+      isOpen,
       layout,
       state: layout.startState,
-      selectedCell: firstEditableCell(layout, layout.startState),
+      selectedCell: isOpen ? 0 : firstEditableCell(layout, layout.startState),
       history: [],
       movesUsed: 0,
       pivotShifts: 0,
@@ -28,7 +39,8 @@
       startedAt: null,
       finishedAt: null,
       elapsedMs: 0,
-      solved: layout.startState === layout.targetState,
+      solved: isOpen ? Boolean(openEval && openEval.solved) : layout.startState === layout.targetState,
+      openEval,
       overBudget: false,
       hintLevel: 0,
       lastHint: null,
@@ -43,6 +55,7 @@
         affectedCellIndices: [],
         wordCount: 0,
         isPivotShift: false,
+        wordNote: null,
       },
     };
   }
@@ -137,12 +150,13 @@
     if (!allValid) {
       game.invalidAttempts += 1;
       const broken = perWord.filter((w) => !w.valid).map((w) => w.after);
+      const brokenLabels = perWord.filter((w) => !w.valid).map((w) => w.label);
       game.lastFeedback = {
         kind: 'error',
         title: `Blocked: ${broken.join(' & ')} invalid`,
         detail: cell.isPivot
-          ? 'Every linked word must stay valid—stage outer letters first (free try).'
-          : 'Not in dictionary—try another letter (free try).',
+          ? `Board remains valid. Stage an outer letter on ${brokenLabels.join(' & ')} before shifting this ❖ pivot (free try).`
+          : `Not in dictionary—board remains valid (free try).`,
         perWord,
         changedCell: cellIdx,
         changedFrom: prevLetter,
@@ -150,6 +164,7 @@
         affectedCellIndices,
         wordCount: perWord.length,
         isPivotShift: false,
+        wordNote: null,
       };
       return { ok: false, reason: 'invalid-word', perWord, game };
     }
@@ -169,17 +184,38 @@
     if (cell.isPivot) game.pivotShifts += 1;
     game.hintLevel = 0;
     game.lastHint = null;
-    game.solved = game.state === game.layout.targetState;
+
+    const comm = getCommissions();
+    if (game.isOpen && comm) {
+      game.openEval = comm.evaluateOpenBoard(game.puzzle, game.state, game.layout, game.pivotShifts);
+      game.solved = game.openEval.solved;
+    } else {
+      game.solved = game.state === game.layout.targetState;
+    }
     game.overBudget = game.movesUsed > game.puzzle.budget;
+
+    let wordNote = null;
+    if (comm && comm.WORD_NOTES) {
+      for (let i = 0; i < perWord.length; i++) {
+        const note = comm.WORD_NOTES[perWord[i].after];
+        if (note) {
+          wordNote = `${perWord[i].after}: ${note}`;
+          break;
+        }
+      }
+    }
 
     if (game.solved) {
       game.finishedAt = now;
       game.elapsedMs = Math.max(0, now - game.startedAt);
       const medal = getMedal(game.movesUsed, game.puzzle.par, game.puzzle.budget);
+      const finalWords = perWord.map((w) => w.after).join(' × ');
       game.lastFeedback = {
         kind: 'win',
-        title: cell.isPivot
-          ? `Pivot Shift Complete — ${perWord.map((w) => w.after).join(' × ')}`
+        title: game.isOpen
+          ? `Commission Fulfilled — ${game.openEval.words.join(' × ')}`
+          : cell.isPivot
+          ? `Pivot Shift Complete — ${finalWords}`
           : `Proof Complete in ${game.movesUsed} moves`,
         detail:
           medal === 'gold'
@@ -192,6 +228,7 @@
         affectedCellIndices,
         wordCount: perWord.length,
         isPivotShift: cell.isPivot,
+        wordNote,
       };
     } else if (cell.isPivot) {
       const summary = perWord.map((w) => `${w.before} → ${w.after}`).join(' · ');
@@ -206,13 +243,14 @@
         affectedCellIndices,
         wordCount: perWord.length,
         isPivotShift: true,
+        wordNote,
       };
     } else {
       const w = perWord[0];
       game.lastFeedback = {
         kind: 'valid',
         title: `${w.label}: ${w.before} → ${w.after}`,
-        detail: w.matchedTarget
+        detail: !game.isOpen && w.matchedTarget
           ? `${w.label} now matches target ${w.after}.`
           : `Valid step (${game.movesUsed}/${game.puzzle.budget} moves).`,
         perWord,
@@ -222,6 +260,7 @@
         affectedCellIndices,
         wordCount: perWord.length,
         isPivotShift: false,
+        wordNote,
       };
     }
 
@@ -235,7 +274,13 @@
     game.movesUsed = game.history.length;
     if (last.isPivot && game.pivotShifts > 0) game.pivotShifts -= 1;
     game.selectedCell = last.cellIndex;
-    game.solved = game.state === game.layout.targetState;
+    const comm = getCommissions();
+    if (game.isOpen && comm) {
+      game.openEval = comm.evaluateOpenBoard(game.puzzle, game.state, game.layout, game.pivotShifts);
+      game.solved = game.openEval.solved;
+    } else {
+      game.solved = game.state === game.layout.targetState;
+    }
     if (!game.solved) game.finishedAt = null;
     game.overBudget = game.movesUsed > game.puzzle.budget;
     game.hintLevel = 0;
@@ -259,10 +304,53 @@
     return createGameState(game.puzzle);
   }
 
+  function computeOpenHint(game, dict, revealExact) {
+    const solver = getSolver();
+    const comm = getCommissions();
+    if (!comm) return { found: false, title: 'Hint unavailable', message: 'Commissions module not loaded.' };
+    const minPivots = game.puzzle.minPivots || 1;
+    const startPivots = Math.min(minPivots, game.pivotShifts);
+    const q = [{ state: game.state, pivots: startPivots, firstMove: null }];
+    const vis = new Set([`${game.state}|${startPivots}`]);
+    let head = 0;
+    while (head < q.length && vis.size < 25000) {
+      const cur = q[head++];
+      const ev = comm.evaluateOpenBoard(game.puzzle, cur.state, game.layout, cur.pivots);
+      if (ev.solved && cur.firstMove) {
+        const m = cur.firstMove;
+        const cell = game.layout.cells[m.cellIndex];
+        const labels = cell.wordIndices.map((wi) => game.layout.words[wi].label).join(' & ');
+        return {
+          found: true,
+          exact: revealExact,
+          cellIndex: m.cellIndex,
+          letter: revealExact ? m.to : null,
+          title: revealExact ? `Try ${m.from} → ${m.to}` : `Focus on ${labels}`,
+          message: revealExact
+            ? `Change Row ${cell.r + 1} Col ${cell.c + 1} to ${m.to} (leads toward ${ev.words.join(' / ')}).`
+            : `Look at Row ${cell.r + 1} Col ${cell.c + 1}${cell.isPivot ? ' (❖ Brass Pivot)' : ''} to advance toward a valid commission.`,
+        };
+      }
+      const nbs = solver.getLegalNeighbors(cur.state, game.layout, dict.commonSet);
+      for (let i = 0; i < nbs.length; i++) {
+        const nb = nbs[i];
+        const np = Math.min(minPivots, cur.pivots + (game.layout.cells[nb.cellIndex].isPivot ? 1 : 0));
+        const k = `${nb.state}|${np}`;
+        if (!vis.has(k)) {
+          vis.add(k);
+          q.push({ state: nb.state, pivots: np, firstMove: cur.firstMove || nb });
+        }
+      }
+    }
+    return { found: false, title: 'No route from here', message: 'Undo or restart to try a different branch.' };
+  }
+
   function requestHint(game, dict) {
     const solver = getSolver();
     const revealExact = game.hintLevel >= 1;
-    const hint = solver.computeEducationalHint(game.puzzle, game.state, dict, revealExact);
+    const hint = game.isOpen
+      ? computeOpenHint(game, dict, revealExact)
+      : solver.computeEducationalHint(game.puzzle, game.state, dict, revealExact);
     if (hint.found) {
       game.hintsUsed += 1;
       game.hintLevel = Math.min(2, game.hintLevel + 1);
@@ -319,6 +407,7 @@
   root.InkshiftEngine = {
     createGameState,
     getCurrentWords,
+    buildCandidateWordsForCell,
     tryChangeLetter,
     undoMove,
     restartPuzzle,
@@ -331,6 +420,7 @@
     module.exports = {
       createGameState,
       getCurrentWords,
+      buildCandidateWordsForCell,
       tryChangeLetter,
       undoMove,
       restartPuzzle,

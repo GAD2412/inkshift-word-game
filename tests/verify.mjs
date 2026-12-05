@@ -212,8 +212,45 @@ for (const f of srcFiles) {
   assert.equal(p1Game.lastFeedback.changedTo, 'I');
   assert.equal(p1Game.lastFeedback.affectedCellIndices.length, 5);
 
-  console.log('PHASE 2 VERIFICATION PASSED:', {
+  // Verify V3 Open Press commissions, multi-goal BFS, two-stage hints, and multi-destination storage
+  const commissions = require(path.join(rootDir, 'game/src/commissions.js'));
+  assert.equal(commissions.OPEN_COMMISSIONS.length, 6, 'Must have 6 Open Press commissions');
+  for (const comm of commissions.OPEN_COMMISSIONS) {
+    const res = commissions.solveOpenCommission(comm, dict, { commonOnly: true });
+    assert.equal(res.solvable, true, `Commission ${comm.id} must be solvable`);
+    assert.equal(res.par, comm.par, `Commission ${comm.id} par ${res.par} != ${comm.par}`);
+    assert.ok(res.distinctDestinations >= 10, `Commission ${comm.id} must offer >= 10 distinct destinations`);
+  }
+
+  // Verify Open Press play + multi-route discovery tracking
+  {
+    const mem = { _d: {}, getItem(k) { return this._d[k] ?? null; }, setItem(k, v) { this._d[k] = v; } };
+    let st = loadStore(mem);
+    let opGame = createGameState(commissions.OPEN_COMMISSIONS[0]);
+    assert.equal(opGame.isOpen, true);
+    const h1 = requestHint(opGame, dict);
+    assert.equal(h1.found, true);
+    // Route 1: COW / MOP (pivot idx 1: A->O, idx 2: T->W)
+    tryChangeLetter(opGame, 1, 'O', dict, 1000);
+    tryChangeLetter(opGame, 2, 'W', dict, 2000);
+    assert.equal(opGame.solved, true);
+    st = recordPuzzleCompletion(st, opGame, 'gold', mem);
+    assert.equal(st.open['OP-1'].discoveredStates.length, 1);
+
+    // Route 2: DOG / MOP (pivot idx 1: A->O, idx 0: C->D, idx 2: T->G)
+    opGame = createGameState(commissions.OPEN_COMMISSIONS[0]);
+    tryChangeLetter(opGame, 1, 'O', dict, 1000);
+    tryChangeLetter(opGame, 0, 'D', dict, 2000);
+    tryChangeLetter(opGame, 2, 'G', dict, 3000);
+    assert.equal(opGame.solved, true);
+    st = recordPuzzleCompletion(st, opGame, 'silver', mem);
+    assert.equal(st.open['OP-1'].discoveredStates.length, 2);
+    assert.equal(getOverallSummary(st, CURATED_PUZZLES).openDiscoveries, 2);
+  }
+
+  console.log('PHASE 3 (V3) VERIFICATION PASSED:', {
   chapters: CHAPTERS.length,
   curatedPuzzles: CURATED_PUZZLES.length,
+  openCommissions: commissions.OPEN_COMMISSIONS.length,
   srcFilesParsed: srcFiles.length,
 });

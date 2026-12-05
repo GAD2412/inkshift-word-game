@@ -5,6 +5,8 @@
     const dict = root.InkshiftDict.createDictionary(root.INKSHIFT_DICT_DATA);
     const chapters = root.InkshiftPuzzles.CHAPTERS;
     const allPuzzles = root.InkshiftPuzzles.CURATED_PUZZLES;
+    const commModule = root.InkshiftCommissions;
+    const openCommissions = commModule ? commModule.OPEN_COMMISSIONS : [];
     const generator = root.InkshiftGenerator;
     const engine = root.InkshiftEngine;
     const storage = root.InkshiftStorage;
@@ -25,7 +27,11 @@
     let mode = 'chapters';
     let activeChapterId = 1;
     let currentPuzzleIdx = 0;
+    let currentOpenIdx = 0;
     let endlessIndex = store.endless.currentIndex || 1;
+    let showPreview = store.prefs.showPreview !== false;
+    let showGuides = store.prefs.showGuides !== false;
+    let hoverPreview = null;
     let game = null;
 
     if (qMode === 'daily') {
@@ -35,6 +41,9 @@
       mode = 'endless';
       endlessIndex = qSeed > 0 ? qSeed : endlessIndex;
       game = engine.createGameState(generator.generateEndlessPuzzle(endlessIndex, dict));
+    } else if (qMode === 'open' && openCommissions.length > 0) {
+      mode = 'open';
+      game = engine.createGameState(openCommissions[0]);
     } else {
       const targetId = qPuzzle > 0 ? qPuzzle : (store.prefs.lastPuzzleId || 1);
       const foundIdx = allPuzzles.findIndex((p) => p.id === targetId);
@@ -50,14 +59,20 @@
       moveVal: document.getElementById('move-value'),
       parVal: document.getElementById('par-value'),
       btnChapters: document.getElementById('btn-chapters'),
+      btnOpen: document.getElementById('btn-open'),
+      openBtnLabel: document.getElementById('open-btn-label'),
       btnDaily: document.getElementById('btn-daily'),
       dailyBtnLabel: document.getElementById('daily-btn-label'),
       btnEndless: document.getElementById('btn-endless'),
       endlessBtnLabel: document.getElementById('endless-btn-label'),
       btnGuide: document.getElementById('btn-guide'),
-      btnGuideInline: document.getElementById('btn-guide-inline'),
       btnGuideClose: document.getElementById('btn-guide-close'),
       guideDialog: document.getElementById('guide-dialog'),
+      lexiconDialog: document.getElementById('lexicon-dialog'),
+      lexiconTitle: document.getElementById('lexicon-title'),
+      lexiconDesc: document.getElementById('lexicon-desc'),
+      lexiconWords: document.getElementById('lexicon-words'),
+      btnLexiconClose: document.getElementById('btn-lexicon-close'),
       btnSound: document.getElementById('btn-sound'),
       soundLabel: document.getElementById('sound-label'),
       kicker: document.getElementById('puzzle-kicker'),
@@ -65,6 +80,7 @@
       title: document.getElementById('puzzle-title'),
       record: document.getElementById('puzzle-record'),
       challenge: document.getElementById('puzzle-challenge'),
+      onboardBanner: document.getElementById('onboard-banner'),
       board: document.getElementById('board-grid'),
       boardGoals: document.getElementById('board-goal-strip'),
       feedbackBar: document.getElementById('feedback-bar'),
@@ -73,11 +89,14 @@
       feedbackTitle: document.getElementById('feedback-title'),
       feedbackDetail: document.getElementById('feedback-detail'),
       feedbackWords: document.getElementById('feedback-words'),
+      wordNoteBar: document.getElementById('word-note-bar'),
       tray: document.getElementById('letter-tray'),
       controlsDock: document.getElementById('controls-dock'),
       btnUndo: document.getElementById('btn-undo'),
       btnRestart: document.getElementById('btn-restart'),
       btnHint: document.getElementById('btn-hint'),
+      btnPreview: document.getElementById('btn-preview'),
+      btnGuides: document.getElementById('btn-guides'),
       btnNext: document.getElementById('btn-next'),
       stamp: document.getElementById('completion-stamp'),
       stampSeal: document.getElementById('stamp-seal'),
@@ -86,6 +105,9 @@
       stampStats: document.getElementById('stamp-stats'),
       btnReplay: document.getElementById('btn-replay'),
       btnStampNext: document.getElementById('btn-stamp-next'),
+      targetSectionTitle: document.getElementById('target-section-title'),
+      targetSplit: document.getElementById('target-split'),
+      openSpecPanel: document.getElementById('open-spec-panel'),
       targetMini: document.getElementById('target-mini-grid'),
       wordStatuses: document.getElementById('word-status-list'),
       trailCount: document.getElementById('trail-count'),
@@ -96,6 +118,20 @@
     dom.btnSound.setAttribute('aria-pressed', String(audio.isMuted()));
     dom.soundLabel.textContent = audio.isMuted() ? 'Audio: Off' : 'Audio: On';
 
+    function getOnboardingStep() {
+      if (mode !== 'chapters' || game.puzzle.id !== 1 || store.puzzles[1] || game.solved) return null;
+      if (game.movesUsed === 0 && game.state === 'CATMP') {
+        return { cell: 0, text: 'Step 1: Type H on tile C (CAT → HAT), or hover a key to preview.' };
+      }
+      if (game.movesUsed === 1 && game.state === 'HATMP') {
+        return { cell: 4, text: 'Step 2: Click P (bottom) and type X (MAP → MAX) to unlock the pivot.' };
+      }
+      if (game.movesUsed === 2 && game.state === 'HATMX') {
+        return { cell: 1, text: 'Step 3: Swing ❖ Brass Pivot A → I to shift both words in 1 move!' };
+      }
+      return null;
+    }
+
     function refresh(anim) {
       const animOptions = anim || { animCell: null, animClass: '', animWave: false };
       const p = game.puzzle;
@@ -104,18 +140,37 @@
       const dailySolvedToday = Boolean(store.daily[todayKey]);
 
       document.body.dataset.mode = mode;
-      dom.overall.textContent = `${overall.solved} / ${overall.total} PROOFS · ★${overall.gold}`;
+      dom.overall.textContent =
+        mode === 'open'
+          ? `${overall.openSolved || 0}/${openCommissions.length} OPEN (${overall.openDiscoveries || 0} FOUND) · ${overall.total} PROOFS`
+          : `${overall.solved}/${overall.total} PROOFS · ${openCommissions.length} OPEN`;
       dom.btnChapters.classList.toggle('is-active', mode === 'chapters');
+      dom.btnOpen.classList.toggle('is-active', mode === 'open');
       dom.btnDaily.classList.toggle('is-active', mode === 'daily');
       dom.btnEndless.classList.toggle('is-active', mode === 'endless');
+      dom.openBtnLabel.textContent = overall.openSolved > 0 ? `Open Press (${overall.openSolved})` : 'Open Press';
       dom.dailyBtnLabel.textContent = dailySolvedToday ? 'Daily ✓' : 'Daily';
       dom.endlessBtnLabel.textContent = overall.endlessSolved > 0 ? `Endless (${overall.endlessSolved})` : 'Endless';
+      dom.btnPreview.setAttribute('aria-pressed', String(showPreview));
+      dom.btnPreview.textContent = showPreview ? 'Preview: On' : 'Preview: Off';
+      dom.btnGuides.hidden = game.isOpen;
+      dom.btnGuides.setAttribute('aria-pressed', String(showGuides));
+      dom.btnGuides.textContent = showGuides ? 'Guides: On' : 'Guides: Off';
 
-      const chapterPuzzles = allPuzzles.filter((item) => item.chapterId === activeChapterId);
-      ui.renderChapterTabs(dom.chapterTabs, chapters, activeChapterId, mode, store, allPuzzles, selectChapter);
-      ui.renderPuzzleTabs(dom.tabs, chapterPuzzles, p.id, store, mode, selectPuzzle);
+      if (mode === 'open') {
+        ui.renderOpenCommissionTabs(dom.chapterTabs, openCommissions, p.id, store, selectOpenCommission);
+        dom.tabs.replaceChildren();
+      } else {
+        const chapterPuzzles = allPuzzles.filter((item) => item.chapterId === activeChapterId);
+        ui.renderChapterTabs(dom.chapterTabs, chapters, activeChapterId, mode, store, allPuzzles, selectChapter);
+        ui.renderPuzzleTabs(dom.tabs, chapterPuzzles, p.id, store, mode, selectPuzzle);
+      }
 
-      if (mode === 'daily') {
+      if (mode === 'open') {
+        dom.kicker.textContent = `OPEN PRESS · ${p.id} · ${p.variation.toUpperCase()} COMMISSION`;
+        dom.modeTag.hidden = false;
+        dom.modeTag.textContent = 'MULTI-GOAL';
+      } else if (mode === 'daily') {
         dom.kicker.textContent = `OFFLINE DAILY PROOF · ${p.dateKey}`;
         dom.modeTag.hidden = false;
         dom.modeTag.textContent = 'DAILY EDITION';
@@ -132,10 +187,13 @@
       dom.title.textContent = p.title;
       dom.challenge.textContent = p.challenge;
 
-      const rec = p.isDaily ? store.daily[p.dateKey] : p.isEndless ? null : store.puzzles[p.id];
+      const rec = mode === 'open'
+        ? (store.open && store.open[p.id])
+        : p.isDaily ? store.daily[p.dateKey] : p.isEndless ? null : store.puzzles[p.id];
       if (rec) {
         dom.record.hidden = false;
-        dom.record.textContent = `BEST: ${rec.bestMoves} (${rec.medal.toUpperCase()})`;
+        const extra = mode === 'open' && rec.discoveredStates ? ` · ${rec.discoveredStates.length} FOUND` : '';
+        dom.record.textContent = `BEST: ${rec.bestMoves} (${rec.medal.toUpperCase()})${extra}`;
       } else {
         dom.record.hidden = true;
       }
@@ -144,23 +202,56 @@
       dom.moveVal.className = 'move-value' + (game.overBudget ? ' over-budget' : game.movesUsed > p.par ? ' over-par' : '');
       dom.parVal.textContent = String(p.par);
 
-      ui.renderBoard(dom.board, game, animOptions, (cellIdx) => {
-        if (game.solved) return;
-        game.selectedCell = cellIdx;
-        audio.playSelect();
-        refresh();
-      });
+      const onboard = getOnboardingStep();
+      if (onboard) {
+        dom.onboardBanner.hidden = false;
+        dom.onboardBanner.textContent = onboard.text;
+      } else {
+        dom.onboardBanner.hidden = true;
+      }
+
+      ui.renderBoard(
+        dom.board,
+        game,
+        { ...animOptions, showGuides, onboardCell: onboard ? onboard.cell : null },
+        (cellIdx) => {
+          if (game.solved) return;
+          hoverPreview = null;
+          game.selectedCell = cellIdx;
+          audio.playSelect();
+          refresh();
+        }
+      );
 
       const words = engine.getCurrentWords(game);
-      ui.renderBoardGoals(dom.boardGoals, words, game.lastFeedback, (w) => {
-        if (game.solved) return;
-        const firstUnmatched = w.cellIndices.find((idx) => game.state[idx] !== game.layout.cells[idx].target);
-        game.selectedCell = firstUnmatched !== undefined ? firstUnmatched : w.cellIndices[0];
-        audio.playSelect();
-        refresh();
-      });
-      ui.renderTargetMiniGrid(dom.targetMini, game);
-      ui.renderWordStatuses(dom.wordStatuses, words);
+      ui.renderBoardGoals(
+        dom.boardGoals,
+        game,
+        words,
+        game.lastFeedback,
+        (w) => {
+          if (game.solved) return;
+          const firstUnmatched = w.cellIndices.find((idx) => game.state[idx] !== game.layout.cells[idx].target);
+          game.selectedCell = firstUnmatched !== undefined ? firstUnmatched : w.cellIndices[0];
+          audio.playSelect();
+          refresh();
+        },
+        hoverPreview
+      );
+
+      if (game.isOpen) {
+        dom.targetSectionTitle.textContent = 'COMMISSION SPEC';
+        dom.targetSplit.hidden = true;
+        dom.openSpecPanel.hidden = false;
+        ui.renderOpenSpecPanel(dom.openSpecPanel, game, store, openLexicon);
+      } else {
+        dom.targetSectionTitle.textContent = 'TARGET PROOF';
+        dom.targetSplit.hidden = false;
+        dom.openSpecPanel.hidden = true;
+        ui.renderTargetMiniGrid(dom.targetMini, game);
+        ui.renderWordStatuses(dom.wordStatuses, words);
+      }
+
       ui.renderFeedback(
         dom.feedbackBar,
         dom.feedbackBadge,
@@ -168,18 +259,34 @@
         dom.feedbackTitle,
         dom.feedbackDetail,
         dom.feedbackWords,
+        dom.wordNoteBar,
         game.lastFeedback
       );
-      ui.renderLetterTray(dom.tray, game, handleLetterInput);
+      ui.renderLetterTray(dom.tray, game, handleLetterInput, (ch) => {
+        if (!showPreview || game.solved || !ch) {
+          if (hoverPreview !== null) {
+            hoverPreview = null;
+            ui.renderBoardGoals(dom.boardGoals, game, words, game.lastFeedback, null, null);
+          }
+          return;
+        }
+        if (ch === game.state[game.selectedCell]) return;
+        hoverPreview = engine.buildCandidateWordsForCell(game, game.selectedCell, ch, dict);
+        ui.renderBoardGoals(dom.boardGoals, game, words, game.lastFeedback, null, hoverPreview);
+      });
       ui.renderProofTrail(dom.trailList, dom.trailCount, game);
 
       dom.btnUndo.disabled = game.history.length === 0;
 
-      const hasNext = mode === 'endless' || (mode === 'chapters' && currentPuzzleIdx < allPuzzles.length - 1);
+      const hasNext =
+        mode === 'endless' ||
+        (mode === 'chapters' && currentPuzzleIdx < allPuzzles.length - 1) ||
+        (mode === 'open' && currentOpenIdx < openCommissions.length - 1);
       dom.controlsDock.hidden = game.solved;
       dom.btnNext.hidden = !game.solved || !hasNext;
       dom.btnStampNext.hidden = !hasNext;
-      dom.btnStampNext.textContent = mode === 'endless' ? 'Next Endless →' : 'Next Proof →';
+      dom.btnStampNext.textContent = mode === 'endless' ? 'Next Endless →' : mode === 'open' ? 'Next Commission →' : 'Next Proof →';
+      dom.btnReplay.textContent = mode === 'open' ? 'Try Another Route' : 'Replay';
 
       if (game.solved) {
         const medal = engine.getMedal(game.movesUsed, p.par, p.budget);
@@ -192,7 +299,9 @@
         const cleanTag = game.invalidAttempts === 0 && game.hintsUsed === 0 ? ' · Clean Proof' : '';
         dom.stamp.hidden = false;
         dom.stampSeal.textContent = sealNames[medal] || 'PROVED';
-        dom.stampHeading.textContent = `${p.title} Solved`;
+        dom.stampHeading.textContent = game.isOpen
+          ? `${p.title}: ${game.openEval.words.join(' × ')}`
+          : `${p.title} Solved`;
         dom.stampSummary.textContent =
           game.movesUsed <= p.par
             ? `Optimal ${game.movesUsed} moves (Par ${p.par})${cleanTag}`
@@ -334,9 +443,43 @@
       refresh();
     }
 
+    function selectOpenCommission(id) {
+      const idx = openCommissions.findIndex((c) => c.id === id);
+      currentOpenIdx = idx >= 0 ? idx : 0;
+      mode = 'open';
+      hoverPreview = null;
+      game = engine.createGameState(openCommissions[currentOpenIdx]);
+      audio.playSelect();
+      refresh();
+    }
+
+    function openLexicon(catKey) {
+      if (!commModule || !commModule.CATEGORIES[catKey] || !dom.lexiconDialog) return;
+      const cat = commModule.CATEGORIES[catKey];
+      dom.lexiconTitle.textContent = `${cat.name} Lexicon (${cat.words.length} words)`;
+      dom.lexiconDesc.textContent = cat.desc;
+      dom.lexiconWords.replaceChildren();
+      const targetLen = game.layout.words[0] ? game.layout.words[0].length : 3;
+      const filtered = cat.words.filter((w) => w.length === targetLen || targetLen > 4);
+      const list = filtered.length > 0 ? filtered : cat.words;
+      for (const w of list) {
+        const span = document.createElement('span');
+        span.className = 'lexicon-chip';
+        span.textContent = w;
+        dom.lexiconWords.appendChild(span);
+      }
+      if (typeof dom.lexiconDialog.showModal === 'function') dom.lexiconDialog.showModal();
+    }
+
+    function closeLexicon() {
+      if (dom.lexiconDialog && dom.lexiconDialog.open) dom.lexiconDialog.close();
+    }
+
     function handleNext() {
       if (mode === 'endless') {
         startEndless(endlessIndex + 1);
+      } else if (mode === 'open' && currentOpenIdx < openCommissions.length - 1) {
+        selectOpenCommission(openCommissions[currentOpenIdx + 1].id);
       } else if (mode === 'chapters' && currentPuzzleIdx < allPuzzles.length - 1) {
         selectPuzzle(allPuzzles[currentPuzzleIdx + 1].id);
       }
@@ -355,11 +498,25 @@
     }
 
     dom.btnChapters.addEventListener('click', () => selectChapter(activeChapterId));
+    dom.btnOpen.addEventListener('click', () => selectOpenCommission(openCommissions[currentOpenIdx] ? openCommissions[currentOpenIdx].id : 'OP-1'));
     dom.btnDaily.addEventListener('click', startDaily);
     dom.btnEndless.addEventListener('click', () => startEndless());
     dom.btnGuide.addEventListener('click', openGuide);
-    dom.btnGuideInline.addEventListener('click', openGuide);
     dom.btnGuideClose.addEventListener('click', closeGuide);
+    dom.btnLexiconClose.addEventListener('click', closeLexicon);
+    dom.btnPreview.addEventListener('click', () => {
+      showPreview = !showPreview;
+      hoverPreview = null;
+      store.prefs.showPreview = showPreview;
+      storage.saveStore(store);
+      refresh();
+    });
+    dom.btnGuides.addEventListener('click', () => {
+      showGuides = !showGuides;
+      store.prefs.showGuides = showGuides;
+      storage.saveStore(store);
+      refresh();
+    });
     dom.btnUndo.addEventListener('click', handleUndo);
     dom.btnRestart.addEventListener('click', handleRestart);
     dom.btnHint.addEventListener('click', handleHint);
@@ -378,6 +535,10 @@
 
     document.addEventListener('keydown', (ev) => {
       if (ev.isComposing) return;
+      if (dom.lexiconDialog && dom.lexiconDialog.open) {
+        if (ev.key === 'Escape') closeLexicon();
+        return;
+      }
       if (dom.guideDialog && dom.guideDialog.open) {
         if (ev.key === 'Escape') closeGuide();
         return;

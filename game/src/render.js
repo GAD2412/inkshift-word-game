@@ -38,6 +38,35 @@
     }
   }
 
+  const SHORT_OPEN_NAMES = {
+    'OP-1': 'Menagerie',
+    'OP-2': 'Bistro',
+    'OP-3': 'Clean Slate',
+    'OP-4': 'Workshop',
+    'OP-5': 'Cascade',
+    'OP-6': 'Ring',
+  };
+
+  function renderOpenCommissionTabs(container, commissions, currentId, store, onSelect) {
+    container.replaceChildren();
+    for (let i = 0; i < commissions.length; i++) {
+      const c = commissions[i];
+      const rec = store.open && store.open[c.id];
+      const count = rec && Array.isArray(rec.discoveredStates) ? rec.discoveredStates.length : 0;
+      const isActive = c.id === currentId;
+      const btn = el('button', 'chapter-tab' + (isActive ? ' active' : ''));
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(isActive));
+      btn.title = `${c.id}: ${c.title} (Par ${c.par})`;
+      const shortName = SHORT_OPEN_NAMES[c.id] || c.title;
+      btn.appendChild(el('span', null, `${i + 1}. ${shortName}`));
+      btn.appendChild(el('span', 'chapter-count', count > 0 ? `${count} found` : c.variation));
+      btn.addEventListener('click', () => onSelect(c.id));
+      container.appendChild(btn);
+    }
+  }
+
   function renderPuzzleTabs(container, puzzles, currentId, store, mode, onSelectPuzzle) {
     container.replaceChildren();
     if (mode !== 'chapters') return;
@@ -101,16 +130,19 @@
 
         const cell = layout.cells[cellIdx];
         const ch = state[cellIdx];
-        const matched = ch === cell.target;
+        const matched = !game.isOpen && ch === cell.target;
+        const changed = ch !== cell.start;
         const classes = ['tile-btn'];
         if (cell.isPivot) classes.push('is-pivot');
         if (matched) classes.push('is-matched');
+        else if (game.isOpen && changed) classes.push('is-open-changed');
         if (linkedSet.has(cellIdx)) classes.push('is-linked-word');
         if (blockedSet.has(cellIdx)) classes.push('is-blocked-word');
         if (lastFeedback && lastFeedback.isPivotShift && lastFeedback.changedCell === cellIdx) {
           classes.push('is-pivot-shifted');
         }
         if (cellIdx === selectedCell && !game.solved) classes.push('is-selected');
+        if (options.onboardCell === cellIdx && !game.solved) classes.push('is-onboard-cue');
         if (lastFeedback && lastFeedback.kind === 'error' && lastFeedback.changedCell === cellIdx) {
           classes.push('is-blocked-cell');
         }
@@ -131,7 +163,9 @@
         btn.dataset.cellIndex = String(cellIdx);
         btn.setAttribute(
           'aria-label',
-          `Row ${r + 1} Column ${c + 1}, letter ${ch}, target ${cell.target}${cell.isPivot ? ', Brass Pivot shared tile' : ''}`
+          game.isOpen
+            ? `Row ${r + 1} Column ${c + 1}, letter ${ch}${cell.isPivot ? ', Brass Pivot shared tile' : ''}`
+            : `Row ${r + 1} Column ${c + 1}, letter ${ch}, target ${cell.target}${cell.isPivot ? ', Brass Pivot shared tile' : ''}`
         );
 
         btn.appendChild(document.createTextNode(ch));
@@ -142,10 +176,14 @@
           btn.appendChild(badge);
         }
 
-        if (matched) {
+        if (!game.isOpen && options.showGuides !== false) {
+          if (matched) {
+            btn.appendChild(el('span', 'tile-match-badge', '✓'));
+          } else {
+            btn.appendChild(el('span', 'tile-target-hint', `→${cell.target}`));
+          }
+        } else if (!game.isOpen && matched) {
           btn.appendChild(el('span', 'tile-match-badge', '✓'));
-        } else {
-          btn.appendChild(el('span', 'tile-target-hint', `→${cell.target}`));
         }
 
         const tags = wordStartLabels.get(`${r},${c}`);
@@ -187,8 +225,18 @@
     }
   }
 
-  function renderBoardGoals(container, words, lastFeedback, onSelectWord) {
+  function renderBoardGoals(container, game, words, lastFeedback, onSelectWord, hoverPreview) {
     container.replaceChildren();
+    if (hoverPreview && hoverPreview.length > 0) {
+      for (const pw of hoverPreview) {
+        const chip = el('div', 'goal-chip ' + (pw.valid ? 'is-preview-ok' : 'is-blocked'));
+        chip.appendChild(el('span', 'goal-dir', `${pw.dir === 'H' ? '→' : '↓'} ${pw.label}`));
+        chip.appendChild(el('span', 'goal-words', pw.valid ? `${pw.before} → ${pw.after}` : `✗ ${pw.after}`));
+        container.appendChild(chip);
+      }
+      return;
+    }
+
     const feedbackMap = new Map();
     if (lastFeedback && Array.isArray(lastFeedback.perWord)) {
       for (const fw of lastFeedback.perWord) {
@@ -196,19 +244,30 @@
       }
     }
 
-    for (const w of words) {
+    const openChecks = game.isOpen && game.openEval ? game.openEval.wordChecks : null;
+
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
       const fb = feedbackMap.get(w.id);
+      const oc = openChecks ? openChecks[i] : null;
+      const isMatched = game.isOpen ? Boolean(oc && oc.ok) : w.matched;
       const classes = ['goal-chip'];
-      if (w.matched) classes.push('is-matched');
+      if (isMatched) classes.push('is-matched');
       if (fb) classes.push(fb.valid ? 'is-shifted' : 'is-blocked');
 
       const btn = el('button', classes.join(' '));
       btn.type = 'button';
-      btn.title = `${w.label}: turn ${w.current} into ${w.target}`;
       const arrow = w.dir === 'H' ? '→' : '↓';
       btn.appendChild(el('span', 'goal-dir', `${arrow} ${w.label}`));
-      btn.appendChild(el('span', 'goal-words', `${w.current} → ${w.target}`));
-      if (w.matched) {
+      if (game.isOpen) {
+        const goalTag = oc && oc.category ? `[${oc.category}]` : '[NEW]';
+        btn.title = `${w.label}: ${w.current} → ${goalTag}`;
+        btn.appendChild(el('span', 'goal-words', `${w.current} → ${goalTag}`));
+      } else {
+        btn.title = `${w.label}: turn ${w.current} into ${w.target}`;
+        btn.appendChild(el('span', 'goal-words', `${w.current} → ${w.target}`));
+      }
+      if (isMatched) {
         btn.appendChild(el('span', 'goal-check', '✓'));
       }
       btn.addEventListener('click', () => {
@@ -216,6 +275,60 @@
       });
       container.appendChild(btn);
     }
+
+    if (game.isOpen && game.openEval) {
+      const pChip = el('div', 'goal-chip ' + (game.openEval.pivotsOk ? 'is-matched' : ''));
+      pChip.appendChild(el('span', 'goal-dir', '❖ PIVOT'));
+      pChip.appendChild(el('span', 'goal-words', `${game.pivotShifts}/${game.puzzle.minPivots || 1}`));
+      if (game.openEval.pivotsOk) pChip.appendChild(el('span', 'goal-check', '✓'));
+      container.appendChild(pChip);
+    }
+  }
+
+  function renderOpenSpecPanel(container, game, store, onOpenLexicon) {
+    container.replaceChildren();
+    if (!game.isOpen || !game.openEval) return;
+    const ev = game.openEval;
+
+    const list = el('div', 'open-spec-list');
+    for (const wc of ev.wordChecks) {
+      const row = el('div', 'open-spec-row' + (wc.ok ? ' is-ok' : ''));
+      const left = el('div', 'open-spec-left');
+      left.appendChild(el('span', 'word-status-label', wc.label));
+      left.appendChild(el('strong', null, wc.word));
+      row.appendChild(left);
+
+      if (wc.category) {
+        const catBtn = el('button', 'cat-link-btn', `${wc.category} ↗`);
+        catBtn.type = 'button';
+        catBtn.title = `View accepted ${wc.category} words`;
+        catBtn.addEventListener('click', () => onOpenLexicon(wc.category));
+        row.appendChild(catBtn);
+      } else {
+        row.appendChild(el('span', 'open-rule-tag', wc.changed ? 'NEW ✓' : 'CHANGE'));
+      }
+      list.appendChild(row);
+    }
+    container.appendChild(list);
+
+    const constraints = el('div', 'open-constraints');
+    const c1 = el('span', 'constraint-pill' + (ev.pivotsOk ? ' is-ok' : ''), `❖ Pivots: ${game.pivotShifts}/${game.puzzle.minPivots || 1}`);
+    constraints.appendChild(c1);
+    if (game.puzzle.noStartLetters) {
+      constraints.appendChild(el('span', 'constraint-pill' + (ev.noStartOk ? ' is-ok' : ''), ev.noStartOk ? '0 Start Letters ✓' : 'Change All Tiles'));
+    }
+    if (game.puzzle.minThemedWords) {
+      constraints.appendChild(el('span', 'constraint-pill' + (ev.themedOk ? ' is-ok' : ''), `Themed: ${ev.themedCount}/${game.puzzle.minThemedWords}`));
+    }
+    container.appendChild(constraints);
+
+    const rec = store.open && store.open[game.puzzle.id];
+    const foundWords = rec && Array.isArray(rec.discoveredWords) ? rec.discoveredWords : [];
+    const disc = el('div', 'open-discovered');
+    disc.textContent = foundWords.length > 0
+      ? `Discovered (${foundWords.length}): ${foundWords.slice(-3).join(' · ')}`
+      : 'Multiple valid solutions exist—discover your own route.';
+    container.appendChild(disc);
   }
 
   function renderWordStatuses(container, words) {
@@ -235,7 +348,7 @@
     }
   }
 
-  function renderFeedback(barEl, badgeEl, metaEl, titleEl, detailEl, wordsEl, feedback) {
+  function renderFeedback(barEl, badgeEl, metaEl, titleEl, detailEl, wordsEl, noteEl, feedback) {
     barEl.dataset.kind = feedback.kind || 'info';
     const labels = {
       info: 'CHALLENGE',
@@ -275,9 +388,19 @@
         wordsEl.appendChild(line);
       }
     }
+
+    if (noteEl) {
+      if (feedback.wordNote) {
+        noteEl.hidden = false;
+        noteEl.textContent = `Lexicon: ${feedback.wordNote}`;
+      } else {
+        noteEl.hidden = true;
+        noteEl.textContent = '';
+      }
+    }
   }
 
-  function renderLetterTray(container, game, onTypeLetter) {
+  function renderLetterTray(container, game, onTypeLetter, onHoverLetter) {
     container.replaceChildren();
     const curLetter = game.state[game.selectedCell] || '';
     const hintLetter = game.lastHint && game.lastHint.exact ? game.lastHint.letter : null;
@@ -291,6 +414,10 @@
         const btn = el('button', classes.join(' '), ch);
         btn.type = 'button';
         btn.addEventListener('click', () => onTypeLetter(ch));
+        if (onHoverLetter) {
+          btn.addEventListener('mouseenter', () => onHoverLetter(ch));
+          btn.addEventListener('mouseleave', () => onHoverLetter(null));
+        }
         rowEl.appendChild(btn);
       }
       container.appendChild(rowEl);
@@ -334,9 +461,11 @@
 
   root.InkshiftRender = {
     renderChapterTabs,
+    renderOpenCommissionTabs,
     renderPuzzleTabs,
     renderBoard,
     renderBoardGoals,
+    renderOpenSpecPanel,
     renderTargetMiniGrid,
     renderWordStatuses,
     renderFeedback,

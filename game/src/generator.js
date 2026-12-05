@@ -73,6 +73,49 @@
       };
     }
 
+    if (templateKind === '3L_ZCHAIN') {
+      const c3 = dict.commonByLen[3];
+      const mS = c3[Math.floor(rng() * c3.length)];
+      const uPool = c3.filter((w) => w !== mS && w[2] === mS[0]);
+      const lPool = c3.filter((w) => w !== mS && w[0] === mS[2]);
+      if (!uPool.length || !lPool.length) return null;
+      const uS = uPool[Math.floor(rng() * uPool.length)];
+      const lS = lPool[Math.floor(rng() * lPool.length)];
+      if (uS === lS) return null;
+      return {
+        rows: 3,
+        cols: 5,
+        words: [
+          { id: 'U', label: 'Upper', dir: 'H', r: 0, c: 0, start: uS, target: uS },
+          { id: 'M', label: 'Spine', dir: 'V', r: 0, c: 2, start: mS, target: mS },
+          { id: 'L', label: 'Lower', dir: 'H', r: 2, c: 2, start: lS, target: lS },
+        ],
+      };
+    }
+
+    if (templateKind === '3L_RING') {
+      const c3 = dict.commonByLen[3];
+      const tS = c3[Math.floor(rng() * c3.length)];
+      const lPool = c3.filter((w) => w !== tS && w[0] === tS[0]);
+      const rPool = c3.filter((w) => w !== tS && w[0] === tS[2]);
+      if (!lPool.length || !rPool.length) return null;
+      const lS = lPool[Math.floor(rng() * lPool.length)];
+      const rS = rPool[Math.floor(rng() * rPool.length)];
+      const bPool = c3.filter((w) => w !== tS && w !== lS && w !== rS && w[0] === lS[2] && w[2] === rS[2]);
+      if (!bPool.length) return null;
+      const bS = bPool[Math.floor(rng() * bPool.length)];
+      return {
+        rows: 3,
+        cols: 3,
+        words: [
+          { id: 'T', label: 'Top', dir: 'H', r: 0, c: 0, start: tS, target: tS },
+          { id: 'B', label: 'Bottom', dir: 'H', r: 2, c: 0, start: bS, target: bS },
+          { id: 'L', label: 'Left', dir: 'V', r: 0, c: 0, start: lS, target: lS },
+          { id: 'R', label: 'Right', dir: 'V', r: 0, c: 2, start: rS, target: rS },
+        ],
+      };
+    }
+
     // 3L H-Frame (3 words, 2 Brass Pivots)
     const c3 = dict.commonByLen[3];
     const hS = c3[Math.floor(rng() * c3.length)];
@@ -103,7 +146,7 @@
     const minPar = options.minPar || 4;
     const maxPar = options.maxPar || 7;
     const rng = createRng(seedInput);
-    const templates = options.templates || ['3L_CROSS', '4L_CROSS', '3L_H'];
+    const templates = options.templates || ['3L_CROSS', '4L_CROSS', '3L_H', '3L_ZCHAIN', '3L_RING'];
 
     for (let attempt = 0; attempt < 90; attempt++) {
       const kind = templates[attempt % templates.length];
@@ -156,7 +199,16 @@
         id: options.id || `seed-${seedInput}`,
         chapterId: options.chapterId || 0,
         title: options.title || `Edition #${String(seedInput).slice(0, 10)}`,
-        challenge: kind === '3L_H' ? 'Generated twin pivots' : kind === '4L_CROSS' ? 'Generated four-letter' : 'Generated pivot proof',
+        challenge:
+          kind === '3L_RING'
+            ? 'Generated closed-loop ring'
+            : kind === '3L_ZCHAIN'
+            ? 'Generated pivot chain'
+            : kind === '3L_H'
+            ? 'Generated twin pivots'
+            : kind === '4L_CROSS'
+            ? 'Generated four-letter'
+            : 'Generated pivot proof',
         blurb: options.blurb || 'Deterministic offline puzzle verified by full-board BFS.',
         rows: base.rows,
         cols: base.cols,

@@ -8,9 +8,10 @@
     return {
       version: 1,
       puzzles: {},
+      open: {},
       daily: {},
       endless: { solvedCount: 0, goldCount: 0, currentIndex: 1 },
-      prefs: { muted: false, lastMode: 'chapters', lastPuzzleId: 1 },
+      prefs: { muted: false, lastMode: 'chapters', lastPuzzleId: 1, showGuides: true, showPreview: true },
     };
   }
 
@@ -25,6 +26,7 @@
         ...defaultStore(),
         ...parsed,
         puzzles: parsed.puzzles || {},
+        open: parsed.open || {},
         daily: parsed.daily || {},
         endless: { ...defaultStore().endless, ...(parsed.endless || {}) },
         prefs: { ...defaultStore().prefs, ...(parsed.prefs || {}) },
@@ -65,7 +67,23 @@
       solvedAt: Date.now(),
     };
 
-    if (p.isDaily) {
+    if (p.mode === 'open') {
+      const prev = store.open[p.id];
+      const discoveredStates = prev && Array.isArray(prev.discoveredStates) ? [...prev.discoveredStates] : [];
+      const discoveredWords = prev && Array.isArray(prev.discoveredWords) ? [...prev.discoveredWords] : [];
+      if (!discoveredStates.includes(game.state)) {
+        discoveredStates.push(game.state);
+        if (game.openEval && Array.isArray(game.openEval.words)) {
+          discoveredWords.push(game.openEval.words.join(' × '));
+        }
+      }
+      const nextBest = isBetterRecord(prev, summary.bestMoves, medal, summary.bestTimeMs) ? summary : prev;
+      store.open[p.id] = {
+        ...nextBest,
+        discoveredStates,
+        discoveredWords,
+      };
+    } else if (p.isDaily) {
       const prev = store.daily[p.dateKey];
       if (isBetterRecord(prev, summary.bestMoves, medal, summary.bestTimeMs)) {
         store.daily[p.dateKey] = summary;
@@ -107,10 +125,17 @@
         if (rec.medal === 'gold') gold += 1;
       }
     }
+    const openSolved = Object.keys(store.open || {}).length;
+    const openDiscoveries = Object.values(store.open || {}).reduce(
+      (acc, r) => acc + (Array.isArray(r.discoveredStates) ? r.discoveredStates.length : 1),
+      0
+    );
     return {
       total: allPuzzles.length,
       solved,
       gold,
+      openSolved,
+      openDiscoveries,
       dailySolved: Object.keys(store.daily).length,
       endlessSolved: store.endless.solvedCount,
     };
