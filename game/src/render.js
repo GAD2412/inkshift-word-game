@@ -187,6 +187,37 @@
     }
   }
 
+  function renderBoardGoals(container, words, lastFeedback, onSelectWord) {
+    container.replaceChildren();
+    const feedbackMap = new Map();
+    if (lastFeedback && Array.isArray(lastFeedback.perWord)) {
+      for (const fw of lastFeedback.perWord) {
+        feedbackMap.set(fw.id, fw);
+      }
+    }
+
+    for (const w of words) {
+      const fb = feedbackMap.get(w.id);
+      const classes = ['goal-chip'];
+      if (w.matched) classes.push('is-matched');
+      if (fb) classes.push(fb.valid ? 'is-shifted' : 'is-blocked');
+
+      const btn = el('button', classes.join(' '));
+      btn.type = 'button';
+      btn.title = `${w.label}: turn ${w.current} into ${w.target}`;
+      const arrow = w.dir === 'H' ? '→' : '↓';
+      btn.appendChild(el('span', 'goal-dir', `${arrow} ${w.label}`));
+      btn.appendChild(el('span', 'goal-words', `${w.current} → ${w.target}`));
+      if (w.matched) {
+        btn.appendChild(el('span', 'goal-check', '✓'));
+      }
+      btn.addEventListener('click', () => {
+        if (onSelectWord) onSelectWord(w);
+      });
+      container.appendChild(btn);
+    }
+  }
+
   function renderWordStatuses(container, words) {
     container.replaceChildren();
     for (const w of words) {
@@ -224,6 +255,10 @@
       metaEl.textContent = 'FREE TRY';
       titleEl.textContent = feedback.title;
       detailEl.textContent = feedback.detail;
+    } else if (feedback.kind === 'info' && (!feedback.perWord || feedback.perWord.length === 0)) {
+      metaEl.textContent = 'VALID WORDS ONLY';
+      titleEl.textContent = feedback.title;
+      detailEl.textContent = `${feedback.detail} Change 1 tile; ❖ shared pivots shift intersecting words simultaneously.`;
     } else {
       metaEl.textContent = '';
       titleEl.textContent = feedback.title;
@@ -301,6 +336,7 @@
     renderChapterTabs,
     renderPuzzleTabs,
     renderBoard,
+    renderBoardGoals,
     renderTargetMiniGrid,
     renderWordStatuses,
     renderFeedback,

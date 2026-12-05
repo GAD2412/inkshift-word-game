@@ -66,6 +66,7 @@
       record: document.getElementById('puzzle-record'),
       challenge: document.getElementById('puzzle-challenge'),
       board: document.getElementById('board-grid'),
+      boardGoals: document.getElementById('board-goal-strip'),
       feedbackBar: document.getElementById('feedback-bar'),
       feedbackBadge: document.getElementById('feedback-badge'),
       calloutMeta: document.getElementById('callout-meta'),
@@ -150,8 +151,16 @@
         refresh();
       });
 
+      const words = engine.getCurrentWords(game);
+      ui.renderBoardGoals(dom.boardGoals, words, game.lastFeedback, (w) => {
+        if (game.solved) return;
+        const firstUnmatched = w.cellIndices.find((idx) => game.state[idx] !== game.layout.cells[idx].target);
+        game.selectedCell = firstUnmatched !== undefined ? firstUnmatched : w.cellIndices[0];
+        audio.playSelect();
+        refresh();
+      });
       ui.renderTargetMiniGrid(dom.targetMini, game);
-      ui.renderWordStatuses(dom.wordStatuses, engine.getCurrentWords(game));
+      ui.renderWordStatuses(dom.wordStatuses, words);
       ui.renderFeedback(
         dom.feedbackBar,
         dom.feedbackBadge,
