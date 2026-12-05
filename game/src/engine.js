@@ -38,6 +38,10 @@
         detail: puzzle.blurb,
         perWord: [],
         changedCell: null,
+        changedFrom: null,
+        changedTo: null,
+        affectedCellIndices: [],
+        wordCount: 0,
         isPivotShift: false,
       },
     };
@@ -73,8 +77,10 @@
       results.push({
         id: spec.id,
         label: spec.label,
+        dir: spec.dir,
         before,
         after,
+        cellIndices: spec.cellIndices,
         valid: dict.isValidWord(after),
         matchedTarget: after === spec.target,
       });
@@ -108,6 +114,10 @@
         detail: 'Pick another letter A–Z to transform the word.',
         perWord: [],
         changedCell: null,
+        changedFrom: null,
+        changedTo: null,
+        affectedCellIndices: [],
+        wordCount: 0,
         isPivotShift: false,
       };
       return { ok: false, reason: 'unchanged', game };
@@ -116,18 +126,29 @@
     const perWord = buildCandidateWordsForCell(game, cellIdx, letter, dict);
     const allValid = perWord.every((w) => w.valid);
     const cell = game.layout.cells[cellIdx];
+    const affectedCellSet = new Set();
+    for (let i = 0; i < perWord.length; i++) {
+      for (let k = 0; k < perWord[i].cellIndices.length; k++) {
+        affectedCellSet.add(perWord[i].cellIndices[k]);
+      }
+    }
+    const affectedCellIndices = Array.from(affectedCellSet);
 
     if (!allValid) {
       game.invalidAttempts += 1;
       const broken = perWord.filter((w) => !w.valid).map((w) => w.after);
       game.lastFeedback = {
         kind: 'error',
-        title: `Blocked: ${broken.join(' & ')} not in dictionary`,
+        title: `Blocked: ${broken.join(' & ')} invalid`,
         detail: cell.isPivot
-          ? 'All intersecting words must stay valid when shifting a Brass Pivot. Stage outer letters first (no move cost).'
-          : 'Every change must leave a valid English word (no move cost).',
+          ? 'Every linked word must stay valid—stage outer letters first (free try).'
+          : 'Not in dictionary—try another letter (free try).',
         perWord,
         changedCell: cellIdx,
+        changedFrom: prevLetter,
+        changedTo: letter,
+        affectedCellIndices,
+        wordCount: perWord.length,
         isPivotShift: false,
       };
       return { ok: false, reason: 'invalid-word', perWord, game };
@@ -158,24 +179,32 @@
       game.lastFeedback = {
         kind: 'win',
         title: cell.isPivot
-          ? `Pivot Shift Complete — ${perWord.map((w) => w.after).join(' × ')}!`
-          : `Proof Complete in ${game.movesUsed} moves!`,
+          ? `Pivot Shift Complete — ${perWord.map((w) => w.after).join(' × ')}`
+          : `Proof Complete in ${game.movesUsed} moves`,
         detail:
           medal === 'gold'
             ? `Exact Par (${game.puzzle.par} moves) — Master Printer Gold!`
             : `Solved in ${game.movesUsed} moves (Par ${game.puzzle.par}).`,
         perWord,
         changedCell: cellIdx,
+        changedFrom: prevLetter,
+        changedTo: letter,
+        affectedCellIndices,
+        wordCount: perWord.length,
         isPivotShift: cell.isPivot,
       };
     } else if (cell.isPivot) {
-      const summary = perWord.map((w) => `${w.before} → ${w.after}`).join(' & ');
+      const summary = perWord.map((w) => `${w.before} → ${w.after}`).join(' · ');
       game.lastFeedback = {
         kind: 'pivot',
-        title: `Pivot Shift! ${prevLetter} → ${letter}`,
-        detail: `Shared tile transformed ${summary} in one move.`,
+        title: `${prevLetter} → ${letter} · ${perWord.length} WORDS · 1 MOVE`,
+        detail: summary,
         perWord,
         changedCell: cellIdx,
+        changedFrom: prevLetter,
+        changedTo: letter,
+        affectedCellIndices,
+        wordCount: perWord.length,
         isPivotShift: true,
       };
     } else {
@@ -188,6 +217,10 @@
           : `Valid step (${game.movesUsed}/${game.puzzle.budget} moves).`,
         perWord,
         changedCell: cellIdx,
+        changedFrom: prevLetter,
+        changedTo: letter,
+        affectedCellIndices,
+        wordCount: perWord.length,
         isPivotShift: false,
       };
     }
@@ -213,6 +246,10 @@
       detail: `Reverted back to move ${game.movesUsed}.`,
       perWord: [],
       changedCell: last.cellIndex,
+      changedFrom: null,
+      changedTo: null,
+      affectedCellIndices: [],
+      wordCount: 0,
       isPivotShift: false,
     };
     return true;
@@ -231,12 +268,21 @@
       game.hintLevel = Math.min(2, game.hintLevel + 1);
       game.selectedCell = hint.cellIndex;
       game.lastHint = hint;
+      const cell = game.layout.cells[hint.cellIndex];
+      const linked = [];
+      for (const wi of cell.wordIndices) {
+        linked.push(...game.layout.words[wi].cellIndices);
+      }
       game.lastFeedback = {
         kind: 'hint',
         title: hint.title,
         detail: hint.message,
         perWord: [],
         changedCell: hint.cellIndex,
+        changedFrom: null,
+        changedTo: hint.letter || null,
+        affectedCellIndices: Array.from(new Set(linked)),
+        wordCount: cell.wordIndices.length,
         isPivotShift: false,
       };
     } else {
@@ -246,6 +292,10 @@
         detail: hint.message,
         perWord: [],
         changedCell: null,
+        changedFrom: null,
+        changedTo: null,
+        affectedCellIndices: [],
+        wordCount: 0,
         isPivotShift: false,
       };
     }

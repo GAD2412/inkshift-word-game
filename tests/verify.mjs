@@ -200,7 +200,19 @@ for (const f of srcFiles) {
   new vm.SourceTextModule(code);
 }
 
-console.log('PHASE 2 VERIFICATION PASSED:', {
+  // Verify pivot shift feedback metadata for linked-word highlighting
+  const p1Game = createGameState(CURATED_PUZZLES[0]);
+  tryChangeLetter(p1Game, 0, 'H', dict, 1000);
+  tryChangeLetter(p1Game, 4, 'X', dict, 2000);
+  const pivotRes = tryChangeLetter(p1Game, 1, 'I', dict, 3000);
+  assert.equal(pivotRes.ok, true);
+  assert.equal(pivotRes.isPivotShift, true);
+  assert.equal(p1Game.lastFeedback.wordCount, 2);
+  assert.equal(p1Game.lastFeedback.changedFrom, 'A');
+  assert.equal(p1Game.lastFeedback.changedTo, 'I');
+  assert.equal(p1Game.lastFeedback.affectedCellIndices.length, 5);
+
+  console.log('PHASE 2 VERIFICATION PASSED:', {
   chapters: CHAPTERS.length,
   curatedPuzzles: CURATED_PUZZLES.length,
   srcFilesParsed: srcFiles.length,

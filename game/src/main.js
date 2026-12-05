@@ -49,17 +49,26 @@
       tabs: document.getElementById('puzzle-tabs'),
       moveVal: document.getElementById('move-value'),
       parVal: document.getElementById('par-value'),
+      btnChapters: document.getElementById('btn-chapters'),
       btnDaily: document.getElementById('btn-daily'),
+      dailyBtnLabel: document.getElementById('daily-btn-label'),
       btnEndless: document.getElementById('btn-endless'),
+      endlessBtnLabel: document.getElementById('endless-btn-label'),
+      btnGuide: document.getElementById('btn-guide'),
+      btnGuideInline: document.getElementById('btn-guide-inline'),
+      btnGuideClose: document.getElementById('btn-guide-close'),
+      guideDialog: document.getElementById('guide-dialog'),
       btnSound: document.getElementById('btn-sound'),
       soundLabel: document.getElementById('sound-label'),
       kicker: document.getElementById('puzzle-kicker'),
+      modeTag: document.getElementById('mode-identity-tag'),
       title: document.getElementById('puzzle-title'),
       record: document.getElementById('puzzle-record'),
       challenge: document.getElementById('puzzle-challenge'),
       board: document.getElementById('board-grid'),
       feedbackBar: document.getElementById('feedback-bar'),
       feedbackBadge: document.getElementById('feedback-badge'),
+      calloutMeta: document.getElementById('callout-meta'),
       feedbackTitle: document.getElementById('feedback-title'),
       feedbackDetail: document.getElementById('feedback-detail'),
       feedbackWords: document.getElementById('feedback-words'),
@@ -84,28 +93,39 @@
     };
 
     dom.btnSound.setAttribute('aria-pressed', String(audio.isMuted()));
-    dom.soundLabel.textContent = audio.isMuted() ? 'Sound: Off' : 'Sound: On';
+    dom.soundLabel.textContent = audio.isMuted() ? 'Audio: Off' : 'Audio: On';
 
     function refresh(anim) {
-      const animOptions = anim || { animCell: null, animClass: '' };
+      const animOptions = anim || { animCell: null, animClass: '', animWave: false };
       const p = game.puzzle;
       const overall = storage.getOverallSummary(store, allPuzzles);
+      const todayKey = generator.formatDateKey();
+      const dailySolvedToday = Boolean(store.daily[todayKey]);
 
+      document.body.dataset.mode = mode;
       dom.overall.textContent = `${overall.solved} / ${overall.total} PROOFS · ★${overall.gold}`;
+      dom.btnChapters.classList.toggle('is-active', mode === 'chapters');
       dom.btnDaily.classList.toggle('is-active', mode === 'daily');
       dom.btnEndless.classList.toggle('is-active', mode === 'endless');
+      dom.dailyBtnLabel.textContent = dailySolvedToday ? 'Daily ✓' : 'Daily';
+      dom.endlessBtnLabel.textContent = overall.endlessSolved > 0 ? `Endless (${overall.endlessSolved})` : 'Endless';
 
       const chapterPuzzles = allPuzzles.filter((item) => item.chapterId === activeChapterId);
       ui.renderChapterTabs(dom.chapterTabs, chapters, activeChapterId, mode, store, allPuzzles, selectChapter);
       ui.renderPuzzleTabs(dom.tabs, chapterPuzzles, p.id, store, mode, selectPuzzle);
 
       if (mode === 'daily') {
-        dom.kicker.textContent = `DAILY EDITION · ${p.dateKey}`;
+        dom.kicker.textContent = `OFFLINE DAILY PROOF · ${p.dateKey}`;
+        dom.modeTag.hidden = false;
+        dom.modeTag.textContent = 'DAILY EDITION';
       } else if (mode === 'endless') {
-        dom.kicker.textContent = `ENDLESS PRESS · #${endlessIndex}`;
+        dom.kicker.textContent = `SEEDED PROOF #${endlessIndex}`;
+        dom.modeTag.hidden = false;
+        dom.modeTag.textContent = 'ENDLESS PRESS';
       } else {
         const ch = chapters.find((c) => c.id === p.chapterId);
-        dom.kicker.textContent = `CH. ${p.chapterId} ${ch ? ch.name.toUpperCase() : ''} · PROOF ${String(p.id).padStart(2, '0')} OF ${allPuzzles.length}`;
+        dom.kicker.textContent = `CH. ${p.chapterId} · ${ch ? ch.name.toUpperCase() : ''} · ${String(p.id).padStart(2, '0')} OF ${allPuzzles.length}`;
+        dom.modeTag.hidden = true;
       }
 
       dom.title.textContent = p.title;
@@ -120,8 +140,8 @@
       }
 
       dom.moveVal.textContent = `${game.movesUsed} / ${p.budget}`;
-      dom.moveVal.className = 'metric-value' + (game.overBudget ? ' over-budget' : game.movesUsed > p.par ? ' over-par' : '');
-      dom.parVal.textContent = `PAR ${p.par}`;
+      dom.moveVal.className = 'move-value' + (game.overBudget ? ' over-budget' : game.movesUsed > p.par ? ' over-par' : '');
+      dom.parVal.textContent = String(p.par);
 
       ui.renderBoard(dom.board, game, animOptions, (cellIdx) => {
         if (game.solved) return;
@@ -135,6 +155,7 @@
       ui.renderFeedback(
         dom.feedbackBar,
         dom.feedbackBadge,
+        dom.calloutMeta,
         dom.feedbackTitle,
         dom.feedbackDetail,
         dom.feedbackWords,
@@ -159,10 +180,10 @@
           bronze: 'BRONZE',
           completed: 'PROVED',
         };
-        const cleanTag = game.invalidAttempts === 0 && game.hintsUsed === 0 ? ' · Clean Proof!' : '';
+        const cleanTag = game.invalidAttempts === 0 && game.hintsUsed === 0 ? ' · Clean Proof' : '';
         dom.stamp.hidden = false;
         dom.stampSeal.textContent = sealNames[medal] || 'PROVED';
-        dom.stampHeading.textContent = `${p.title} Solved!`;
+        dom.stampHeading.textContent = `${p.title} Solved`;
         dom.stampSummary.textContent =
           game.movesUsed <= p.par
             ? `Optimal ${game.movesUsed} moves (Par ${p.par})${cleanTag}`
@@ -228,17 +249,21 @@
           const medal = engine.getMedal(game.movesUsed, game.puzzle.par, game.puzzle.budget);
           storage.recordPuzzleCompletion(store, game, medal);
           audio.playSolved();
-          refresh({ animCell: game.selectedCell, animClass: res.isPivotShift ? 'anim-pivot' : 'anim-pop' });
+          refresh({
+            animCell: game.selectedCell,
+            animClass: res.isPivotShift ? 'anim-pivot' : 'anim-pop',
+            animWave: res.isPivotShift,
+          });
         } else if (res.isPivotShift) {
           audio.playPivotShift();
-          refresh({ animCell: game.selectedCell, animClass: 'anim-pivot' });
+          refresh({ animCell: game.selectedCell, animClass: 'anim-pivot', animWave: true });
         } else {
           audio.playValidStep();
-          refresh({ animCell: game.selectedCell, animClass: 'anim-pop' });
+          refresh({ animCell: game.selectedCell, animClass: 'anim-pop', animWave: false });
         }
       } else if (res.reason === 'invalid-word') {
         audio.playBlocked();
-        refresh({ animCell: game.selectedCell, animClass: 'anim-shake' });
+        refresh({ animCell: game.selectedCell, animClass: 'anim-shake', animWave: false });
       } else {
         refresh();
       }
@@ -283,7 +308,7 @@
     function handleUndo() {
       if (engine.undoMove(game)) {
         audio.playSelect();
-        refresh({ animCell: game.selectedCell, animClass: 'anim-pop' });
+        refresh({ animCell: game.selectedCell, animClass: 'anim-pop', animWave: false });
       }
     }
 
@@ -308,8 +333,24 @@
       }
     }
 
+    function openGuide() {
+      if (dom.guideDialog && typeof dom.guideDialog.showModal === 'function') {
+        dom.guideDialog.showModal();
+      }
+    }
+
+    function closeGuide() {
+      if (dom.guideDialog && dom.guideDialog.open) {
+        dom.guideDialog.close();
+      }
+    }
+
+    dom.btnChapters.addEventListener('click', () => selectChapter(activeChapterId));
     dom.btnDaily.addEventListener('click', startDaily);
     dom.btnEndless.addEventListener('click', () => startEndless());
+    dom.btnGuide.addEventListener('click', openGuide);
+    dom.btnGuideInline.addEventListener('click', openGuide);
+    dom.btnGuideClose.addEventListener('click', closeGuide);
     dom.btnUndo.addEventListener('click', handleUndo);
     dom.btnRestart.addEventListener('click', handleRestart);
     dom.btnHint.addEventListener('click', handleHint);
@@ -323,11 +364,16 @@
       store.prefs.muted = nextMuted;
       storage.saveStore(store);
       dom.btnSound.setAttribute('aria-pressed', String(nextMuted));
-      dom.soundLabel.textContent = nextMuted ? 'Sound: Off' : 'Sound: On';
+      dom.soundLabel.textContent = nextMuted ? 'Audio: Off' : 'Audio: On';
     });
 
     document.addEventListener('keydown', (ev) => {
       if (ev.isComposing) return;
+      if (dom.guideDialog && dom.guideDialog.open) {
+        if (ev.key === 'Escape') closeGuide();
+        return;
+      }
+
       const key = ev.key;
       const code = ev.code;
 

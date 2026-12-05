@@ -3,6 +3,14 @@
 
   const KEY_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
   const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+  const SHORT_CHAPTER_NAMES = {
+    1: 'Apprentice',
+    2: 'Long-Form',
+    3: 'Detour',
+    4: 'Twin Pivots',
+    5: 'Chains',
+    6: 'Closed Loops',
+  };
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -22,7 +30,8 @@
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', String(isActive));
       btn.title = `${ch.name}: ${ch.subtitle}`;
-      btn.appendChild(el('span', null, `${ROMAN[i] || ch.id}. ${ch.name}`));
+      const label = SHORT_CHAPTER_NAMES[ch.id] || ch.name;
+      btn.appendChild(el('span', null, `${ROMAN[i] || ch.id}. ${label}`));
       btn.appendChild(el('span', 'chapter-count', `${summary.solved}/${summary.total}`));
       btn.addEventListener('click', () => onSelectChapter(ch.id));
       container.appendChild(btn);
@@ -31,23 +40,18 @@
 
   function renderPuzzleTabs(container, puzzles, currentId, store, mode, onSelectPuzzle) {
     container.replaceChildren();
-    if (mode !== 'chapters') {
-      const note = mode === 'daily'
-        ? 'Offline deterministic daily proof — same board on every machine for this date.'
-        : 'Endless Press — procedurally generated & verified by full-board BFS.';
-      container.appendChild(el('span', 'card-note', note));
-      return;
-    }
+    if (mode !== 'chapters') return;
 
     for (const p of puzzles) {
       const rec = store.puzzles[p.id];
-      const btn = el('button', 'puzzle-tab' + (p.id === currentId ? ' active' : ''));
+      const btn = el('button', 'puzzle-pip' + (p.id === currentId ? ' active' : ''));
       btn.type = 'button';
       btn.dataset.puzzleId = String(p.id);
-      btn.appendChild(el('span', null, `${p.id}. ${p.title}`));
+      btn.title = `${p.id}. ${p.title} (Par ${p.par})`;
+      btn.appendChild(el('span', null, `#${p.id}`));
       if (rec && rec.medal) {
         const sym = rec.medal === 'gold' ? '★' : rec.medal === 'silver' ? '◆' : '✓';
-        btn.appendChild(el('span', `tab-medal ${rec.medal}`, sym));
+        btn.appendChild(el('span', `pip-medal ${rec.medal}`, sym));
       }
       btn.addEventListener('click', () => onSelectPuzzle(p.id));
       container.appendChild(btn);
@@ -55,10 +59,10 @@
   }
 
   function renderBoard(container, game, options, onSelectCell) {
-    const { layout, state, selectedCell, lastHint } = game;
+    const { layout, state, selectedCell, lastHint, lastFeedback } = game;
     const maxDim = Math.max(layout.rows, layout.cols);
-    const tileSize = maxDim >= 5 ? 60 : maxDim === 4 ? 68 : 76;
-    const tileFont = maxDim >= 5 ? 26 : maxDim === 4 ? 30 : 34;
+    const tileSize = maxDim >= 5 ? 72 : maxDim === 4 ? 82 : 96;
+    const tileFont = maxDim >= 5 ? 30 : maxDim === 4 ? 36 : 44;
 
     container.style.gridTemplateColumns = `repeat(${layout.cols}, ${tileSize}px)`;
     container.style.setProperty('--tile-size', `${tileSize}px`);
@@ -72,6 +76,12 @@
       existing.push(w.dir === 'H' ? '→' : '↓');
       wordStartLabels.set(key, existing);
     }
+
+    const linkedSet = new Set(
+      lastFeedback && lastFeedback.kind !== 'error' && Array.isArray(lastFeedback.affectedCellIndices)
+        ? lastFeedback.affectedCellIndices
+        : []
+    );
 
     for (let r = 0; r < layout.rows; r++) {
       for (let c = 0; c < layout.cols; c++) {
@@ -90,11 +100,21 @@
         const classes = ['tile-btn'];
         if (cell.isPivot) classes.push('is-pivot');
         if (matched) classes.push('is-matched');
+        if (linkedSet.has(cellIdx)) classes.push('is-linked-word');
+        if (lastFeedback && lastFeedback.isPivotShift && lastFeedback.changedCell === cellIdx) {
+          classes.push('is-pivot-shifted');
+        }
         if (cellIdx === selectedCell && !game.solved) classes.push('is-selected');
         if (lastHint && lastHint.cellIndex === cellIdx) classes.push('is-hinted');
 
         if (options.animCell === cellIdx && options.animClass) {
           classes.push(options.animClass);
+        } else if (
+          options.animWave &&
+          linkedSet.has(cellIdx) &&
+          options.animCell !== cellIdx
+        ) {
+          classes.push('anim-wave');
         }
 
         const btn = el('button', classes.join(' '));
@@ -163,11 +183,11 @@
     for (const w of words) {
       const li = el('li', 'word-status-item' + (w.matched ? ' is-matched' : ''));
       const left = el('div');
-      const dirBadge = w.dir === 'H' ? '→ Across' : '↓ Down';
-      const labelText = w.label.toLowerCase() === (w.dir === 'H' ? 'across' : 'down')
-        ? dirBadge
+      const dirBadge = w.dir === 'H' ? 'Across' : 'Down';
+      const labelText = w.label.toLowerCase() === dirBadge.toLowerCase()
+        ? `${w.dir === 'H' ? '→' : '↓'} ${dirBadge}`
         : `${w.dir === 'H' ? '→' : '↓'} ${w.label}`;
-      left.appendChild(el('div', 'word-status-label', labelText));
+      left.appendChild(el('span', 'word-status-label', labelText));
       left.appendChild(el('strong', null, `${w.current} → ${w.target}`));
       li.appendChild(left);
       li.appendChild(el('span', null, w.matched ? '✓' : '·'));
@@ -175,29 +195,40 @@
     }
   }
 
-  function renderFeedback(barEl, badgeEl, titleEl, detailEl, wordsEl, feedback) {
+  function renderFeedback(barEl, badgeEl, metaEl, titleEl, detailEl, wordsEl, feedback) {
     barEl.dataset.kind = feedback.kind || 'info';
     const labels = {
-      info: 'READY',
-      valid: 'VALID',
+      info: 'CHALLENGE',
+      valid: 'STEP',
       pivot: 'PIVOT SHIFT',
       win: 'SOLVED',
       error: 'BLOCKED',
       hint: 'HINT',
     };
     badgeEl.textContent = labels[feedback.kind] || 'INFO';
-    titleEl.textContent = feedback.title;
-    detailEl.textContent = feedback.detail;
+
+    if (feedback.isPivotShift && feedback.changedFrom && feedback.changedTo) {
+      metaEl.textContent = `${feedback.wordCount} WORDS · 1 MOVE`;
+      titleEl.textContent = `❖ ${feedback.changedFrom} → ${feedback.changedTo}`;
+      detailEl.textContent = 'Shared Brass Pivot transformed intersecting words simultaneously.';
+    } else if (feedback.kind === 'error') {
+      metaEl.textContent = 'FREE TRY';
+      titleEl.textContent = feedback.title;
+      detailEl.textContent = feedback.detail;
+    } else {
+      metaEl.textContent = '';
+      titleEl.textContent = feedback.title;
+      detailEl.textContent = feedback.detail;
+    }
 
     wordsEl.replaceChildren();
     if (feedback.perWord && feedback.perWord.length > 0) {
       for (const w of feedback.perWord) {
-        const chip = el(
-          'span',
-          'word-check-chip ' + (w.valid ? 'ok' : 'bad'),
-          `${w.valid ? '✓' : '✗'} ${w.label}: ${w.after}`
-        );
-        wordsEl.appendChild(chip);
+        const line = el('div', 'transform-line ' + (w.valid ? 'ok' : 'bad'));
+        const text = w.valid ? `${w.before} → ${w.after}` : `✗ ${w.after} (invalid)`;
+        line.appendChild(el('span', null, text));
+        line.appendChild(el('span', 'transform-dir', w.label));
+        wordsEl.appendChild(line);
       }
     }
   }
@@ -227,7 +258,7 @@
     countEl.textContent = n === 1 ? '1 move' : `${n} moves`;
     listEl.replaceChildren();
     if (n === 0) {
-      listEl.appendChild(el('li', 'trail-empty', 'Make your first move to record the proof.'));
+      listEl.appendChild(el('li', 'trail-empty', 'Your committed transformations appear here.'));
       return;
     }
     game.history.forEach((step, idx) => {
