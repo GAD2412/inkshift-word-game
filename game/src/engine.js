@@ -288,9 +288,10 @@
       };
     } else if (justStampedOrder) {
       const nextOrder = game.puzzle.orders[game.stageIndex];
+      const pivTag = cell.isPivot ? `❖ ${prevLetter} → ${letter} · ` : '';
       game.lastFeedback = {
         kind: 'pivot',
-        title: `ORDER ${justStampedOrder.orderIndex + 1} PRINTED · ${justStampedOrder.words.join(' × ')}`,
+        title: `${pivTag}ORDER ${justStampedOrder.orderIndex + 1} PRINTED · ${justStampedOrder.words.join(' × ')}`,
         detail: `Board carries forward → Next: ${nextOrder.summary}`,
         perWord,
         changedCell: cellIdx,

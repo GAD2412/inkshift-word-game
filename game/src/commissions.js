@@ -555,7 +555,9 @@
       objectives.push({
         id: `pr-w-${i}`,
         text: needChange
-          ? `${spec.label}: ${prevWords[i]} → ${catName}`
+          ? (words[i] === prevWords[i] && isInCategory(prevWords[i], cat)
+              ? `${spec.label}: New ${catName} (≠${prevWords[i]})`
+              : `${spec.label}: ${prevWords[i]} → ${catName}`)
           : `${spec.label}: keep ${catName}`,
         statusText: done ? `${words[i]} ✓` : words[i],
         done,
