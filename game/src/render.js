@@ -108,8 +108,8 @@
   function renderBoard(container, game, options, onSelectCell) {
     const { layout, state, selectedCell, lastHint, lastFeedback } = game;
     const maxDim = Math.max(layout.rows, layout.cols);
-    const tileSize = maxDim >= 5 ? 72 : maxDim === 4 ? 84 : 98;
-    const tileFont = maxDim >= 5 ? 30 : maxDim === 4 ? 36 : 44;
+    const tileSize = maxDim >= 5 ? 72 : maxDim === 4 ? 78 : 98;
+    const tileFont = maxDim >= 5 ? 30 : maxDim === 4 ? 34 : 44;
 
     container.style.gridTemplateColumns = `repeat(${layout.cols}, ${tileSize}px)`;
     container.style.setProperty('--tile-size', `${tileSize}px`);
