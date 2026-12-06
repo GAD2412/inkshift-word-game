@@ -9,6 +9,7 @@
       version: 1,
       puzzles: {},
       open: {},
+      pressRuns: {},
       daily: {},
       endless: { solvedCount: 0, goldCount: 0, currentIndex: 1 },
       prefs: { muted: false, lastMode: 'chapters', lastPuzzleId: 1, showGuides: true, showPreview: true },
@@ -27,6 +28,7 @@
         ...parsed,
         puzzles: parsed.puzzles || {},
         open: parsed.open || {},
+        pressRuns: parsed.pressRuns || {},
         daily: parsed.daily || {},
         endless: { ...defaultStore().endless, ...(parsed.endless || {}) },
         prefs: { ...defaultStore().prefs, ...(parsed.prefs || {}) },
@@ -100,6 +102,20 @@
         legacyProofs: prev && prev.legacyProofs ? prev.legacyProofs : undefined,
       };
       store._lastOpenDiscovery = { isNew: isNewDiscovery, commissionId: p.id, state: game.state, words: wordsLabel };
+    } else if (p.mode === 'pressrun') {
+      const prev = store.pressRuns[p.id];
+      const seqLabel = Array.isArray(game.fulfilledOrders)
+        ? game.fulfilledOrders.map((o) => o.words.join(' × ')).join(' → ')
+        : '';
+      const sequences = prev && Array.isArray(prev.sequences) ? [...prev.sequences] : [];
+      const isNewSeq = Boolean(seqLabel) && !sequences.includes(seqLabel);
+      if (isNewSeq) sequences.push(seqLabel);
+      const nextBest = isBetterRecord(prev, summary.bestMoves, medal, summary.bestTimeMs) ? summary : prev;
+      store.pressRuns[p.id] = {
+        ...nextBest,
+        sequences,
+      };
+      store._lastPressRunResult = { isNew: isNewSeq, runId: p.id, sequence: seqLabel };
     } else if (p.isDaily) {
       const prev = store.daily[p.dateKey];
       if (isBetterRecord(prev, summary.bestMoves, medal, summary.bestTimeMs)) {
@@ -242,6 +258,7 @@
       }
     }
     const openSolved = Object.keys(store.open || {}).length;
+    const pressRunSolved = Object.keys(store.pressRuns || {}).length;
     const openDiscoveries = Object.values(store.open || {}).reduce(
       (acc, r) => acc + (Array.isArray(r.discoveredStates) ? r.discoveredStates.length : 0),
       0
@@ -251,6 +268,7 @@
       solved,
       gold,
       openSolved,
+      pressRunSolved,
       openDiscoveries,
       dailySolved: Object.keys(store.daily).length,
       endlessSolved: store.endless.solvedCount,

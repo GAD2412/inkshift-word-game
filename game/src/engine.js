@@ -20,17 +20,25 @@
     const solver = getSolver();
     const comm = getCommissions();
     const isOpen = puzzle.mode === 'open';
-    const layoutPuzzle = isOpen
+    const isPressRun = puzzle.mode === 'pressrun';
+    const layoutPuzzle = (isOpen || isPressRun)
       ? { ...puzzle, words: puzzle.words.map((w) => ({ ...w, target: w.start })) }
       : puzzle;
     const layout = solver.compileBoardLayout(layoutPuzzle);
     const openEval = isOpen && comm ? comm.evaluateOpenBoard(puzzle, layout.startState, layout) : null;
+    const pressEval = isPressRun && comm
+      ? comm.evaluatePressRunOrder(puzzle, layout.startState, layout, 0, layout.startState)
+      : null;
     return {
       puzzle,
       isOpen,
+      isPressRun,
       layout,
       state: layout.startState,
-      selectedCell: isOpen ? 0 : firstEditableCell(layout, layout.startState),
+      stageIndex: 0,
+      stageStartState: layout.startState,
+      fulfilledOrders: [],
+      selectedCell: (isOpen || isPressRun) ? 0 : firstEditableCell(layout, layout.startState),
       history: [],
       movesUsed: 0,
       pivotShifts: 0,
@@ -39,8 +47,9 @@
       startedAt: null,
       finishedAt: null,
       elapsedMs: 0,
-      solved: isOpen ? Boolean(openEval && openEval.solved) : layout.startState === layout.targetState,
+      solved: isOpen ? Boolean(openEval && openEval.solved) : isPressRun ? false : layout.startState === layout.targetState,
       openEval,
+      pressEval,
       overBudget: false,
       hintLevel: 0,
       lastHint: null,
@@ -55,6 +64,7 @@
         affectedCellIndices: [],
         wordCount: 0,
         isPivotShift: false,
+        orderStamped: false,
         wordNote: null,
       },
     };
@@ -177,6 +187,9 @@
       to: letter,
       isPivot: cell.isPivot,
       perWord,
+      prevStageIndex: game.stageIndex,
+      prevStageStartState: game.stageStartState,
+      prevFulfilledLen: game.fulfilledOrders ? game.fulfilledOrders.length : 0,
     });
 
     game.state = nextState;
@@ -186,9 +199,47 @@
     game.lastHint = null;
 
     const comm = getCommissions();
+    let justStampedOrder = null;
     if (game.isOpen && comm) {
       game.openEval = comm.evaluateOpenBoard(game.puzzle, game.state, game.layout);
       game.solved = game.openEval.solved;
+    } else if (game.isPressRun && comm) {
+      const stepEv = comm.evaluatePressRunOrder(
+        game.puzzle,
+        game.state,
+        game.layout,
+        game.stageIndex,
+        game.stageStartState
+      );
+      if (stepEv.orderFulfilled) {
+        const orderSpec = game.puzzle.orders[game.stageIndex];
+        justStampedOrder = {
+          orderIndex: game.stageIndex,
+          title: orderSpec.title,
+          words: stepEv.words,
+          moveNumber: game.movesUsed,
+          state: game.state,
+        };
+        game.fulfilledOrders.push(justStampedOrder);
+        game.stageIndex += 1;
+        game.stageStartState = game.state;
+        if (game.stageIndex >= game.puzzle.orders.length) {
+          game.solved = true;
+          game.pressEval = stepEv;
+        } else {
+          game.solved = false;
+          game.pressEval = comm.evaluatePressRunOrder(
+            game.puzzle,
+            game.state,
+            game.layout,
+            game.stageIndex,
+            game.stageStartState
+          );
+        }
+      } else {
+        game.pressEval = stepEv;
+        game.solved = false;
+      }
     } else {
       game.solved = game.state === game.layout.targetState;
     }
@@ -210,17 +261,21 @@
       game.elapsedMs = Math.max(0, now - game.startedAt);
       const medal = getMedal(game.movesUsed, game.puzzle.par, game.puzzle.budget);
       const finalWords = perWord.map((w) => w.after).join(' × ');
+      const runSeq = game.isPressRun ? game.fulfilledOrders.map((o) => o.words.join('×')).join(' → ') : '';
       game.lastFeedback = {
         kind: 'win',
-        title: game.isOpen
+        title: game.isPressRun
+          ? `Press Run Printed — 3 Orders Complete`
+          : game.isOpen
           ? `Commission Fulfilled — ${game.openEval.words.join(' × ')}`
           : cell.isPivot
           ? `Pivot Shift Complete — ${finalWords}`
           : `Proof Complete in ${game.movesUsed} moves`,
-        detail:
-          medal === 'gold'
-            ? `Exact Par (${game.puzzle.par} moves) — Master Printer Gold!`
-            : `Solved in ${game.movesUsed} moves (Par ${game.puzzle.par}).`,
+        detail: game.isPressRun
+          ? `${runSeq} (${game.movesUsed} moves, Par ${game.puzzle.par}).`
+          : medal === 'gold'
+          ? `Exact Par (${game.puzzle.par} moves) — Master Printer Gold!`
+          : `Solved in ${game.movesUsed} moves (Par ${game.puzzle.par}).`,
         perWord,
         changedCell: cellIdx,
         changedFrom: prevLetter,
@@ -228,6 +283,23 @@
         affectedCellIndices,
         wordCount: perWord.length,
         isPivotShift: cell.isPivot,
+        orderStamped: Boolean(justStampedOrder),
+        wordNote,
+      };
+    } else if (justStampedOrder) {
+      const nextOrder = game.puzzle.orders[game.stageIndex];
+      game.lastFeedback = {
+        kind: 'pivot',
+        title: `ORDER ${justStampedOrder.orderIndex + 1} PRINTED · ${justStampedOrder.words.join(' × ')}`,
+        detail: `Board carries forward → Next: ${nextOrder.summary}`,
+        perWord,
+        changedCell: cellIdx,
+        changedFrom: prevLetter,
+        changedTo: letter,
+        affectedCellIndices,
+        wordCount: perWord.length,
+        isPivotShift: cell.isPivot,
+        orderStamped: true,
         wordNote,
       };
     } else if (cell.isPivot) {
@@ -243,6 +315,7 @@
         affectedCellIndices,
         wordCount: perWord.length,
         isPivotShift: true,
+        orderStamped: false,
         wordNote,
       };
     } else {
@@ -250,7 +323,7 @@
       game.lastFeedback = {
         kind: 'valid',
         title: `${w.label}: ${w.before} → ${w.after}`,
-        detail: !game.isOpen && w.matchedTarget
+        detail: !game.isOpen && !game.isPressRun && w.matchedTarget
           ? `${w.label} now matches target ${w.after}.`
           : `Valid step (${game.movesUsed}/${game.puzzle.budget} moves).`,
         perWord,
@@ -260,11 +333,12 @@
         affectedCellIndices,
         wordCount: perWord.length,
         isPivotShift: false,
+        orderStamped: false,
         wordNote,
       };
     }
 
-    return { ok: true, isPivotShift: cell.isPivot, solved: game.solved, perWord, game };
+    return { ok: true, isPivotShift: cell.isPivot, orderStamped: Boolean(justStampedOrder), solved: game.solved, perWord, game };
   }
 
   function undoMove(game) {
@@ -278,6 +352,18 @@
     if (game.isOpen && comm) {
       game.openEval = comm.evaluateOpenBoard(game.puzzle, game.state, game.layout);
       game.solved = game.openEval.solved;
+    } else if (game.isPressRun && comm) {
+      game.stageIndex = last.prevStageIndex || 0;
+      game.stageStartState = last.prevStageStartState || game.layout.startState;
+      game.fulfilledOrders = game.fulfilledOrders.slice(0, last.prevFulfilledLen || 0);
+      game.pressEval = comm.evaluatePressRunOrder(
+        game.puzzle,
+        game.state,
+        game.layout,
+        game.stageIndex,
+        game.stageStartState
+      );
+      game.solved = false;
     } else {
       game.solved = game.state === game.layout.targetState;
     }
@@ -344,10 +430,45 @@
     return { found: false, title: 'No route from here', message: 'Undo or restart to try a different branch.' };
   }
 
+  function computePressRunHint(game, dict, revealExact) {
+    const comm = getCommissions();
+    if (!comm || !comm.solvePressRun) {
+      return { found: false, title: 'Hint unavailable', message: 'Press Run solver not loaded.' };
+    }
+    const res = comm.solvePressRun(game.puzzle, dict, {
+      commonOnly: true,
+      startStage: game.stageIndex,
+      startState: game.state,
+      stageStartState: game.stageStartState,
+      layout: game.layout,
+    });
+    if (!res.solvable || !res.firstMove) {
+      return { found: false, title: 'No route from here', message: 'Undo across orders or restart to try a different plan.' };
+    }
+    const m = res.firstMove;
+    const cell = game.layout.cells[m.cellIndex];
+    const labels = cell.wordIndices.map((wi) => game.layout.words[wi].label).join(' & ');
+    const remainingBudget = Math.max(0, game.puzzle.budget - game.movesUsed);
+    const withinBudget = res.par <= remainingBudget;
+    return {
+      found: true,
+      exact: revealExact,
+      withinBudget,
+      cellIndex: m.cellIndex,
+      letter: revealExact ? m.to : null,
+      title: revealExact ? `Try ${m.from} → ${m.to}` : `Plan ${labels}`,
+      message: revealExact
+        ? `Change Row ${cell.r + 1} Col ${cell.c + 1} to ${m.to} (${res.par} move${res.par === 1 ? '' : 's'} left${withinBudget ? '' : ', over budget'} to finish run).`
+        : `Focus on Row ${cell.r + 1} Col ${cell.c + 1}${cell.isPivot ? ' (❖ Brass Pivot)' : ''} to set up Order ${game.stageIndex + 1} and downstream orders.`,
+    };
+  }
+
   function requestHint(game, dict) {
     const solver = getSolver();
     const revealExact = game.hintLevel >= 1;
-    const hint = game.isOpen
+    const hint = game.isPressRun
+      ? computePressRunHint(game, dict, revealExact)
+      : game.isOpen
       ? computeOpenHint(game, dict, revealExact)
       : solver.computeEducationalHint(game.puzzle, game.state, dict, revealExact);
     if (hint.found) {

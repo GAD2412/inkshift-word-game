@@ -279,9 +279,63 @@ for (const f of srcFiles) {
     assert.equal(col.milestones[1].unlocked, false);
   }
 
-  console.log('PHASE 3 (V3.1) VERIFICATION PASSED:', {
+  // Verify V4 Press Run mode: 3 runs, commonPar === validPar, stage-aware solver, boundary Undo, hints, and storage
+  assert.equal(commissions.PRESS_RUNS.length, 3, 'Must have 3 Press Runs');
+  for (const run of commissions.PRESS_RUNS) {
+    const rc = commissions.solvePressRun(run, dict, { commonOnly: true });
+    const rv = commissions.solvePressRun(run, dict, { commonOnly: false });
+    assert.equal(rc.solvable, true, `Press Run ${run.id} must be solvable`);
+    assert.equal(rc.par, run.par, `Press Run ${run.id} commonPar ${rc.par} != ${run.par}`);
+    assert.equal(rv.par, run.par, `Press Run ${run.id} validPar ${rv.par} != ${run.par}`);
+  }
+
+  // Test PR-1 playback, Undo across Order 1->2 boundary, hints, and storage persistence
+  {
+    const mem = { _d: {}, getItem(k) { return this._d[k] ?? null; }, setItem(k, v) { this._d[k] = v; } };
+    let st = loadStore(mem);
+    let pr = createGameState(commissions.PRESS_RUNS[0]);
+    assert.equal(pr.isPressRun, true);
+    assert.equal(pr.stageIndex, 0);
+
+    // Hints work across Press Run
+    const ph1 = requestHint(pr, dict);
+    assert.equal(ph1.found, true);
+    const ph2 = requestHint(pr, dict);
+    assert.equal(ph2.found, true);
+    assert.equal(ph2.exact, true);
+
+    // Execute Order 1: A->O (COT/MOP), T->W (COW/MOP)
+    tryChangeLetter(pr, 1, 'O', dict, 1000);
+    assert.equal(pr.stageIndex, 0);
+    const o1 = tryChangeLetter(pr, 2, 'W', dict, 2000);
+    assert.equal(o1.orderStamped, true);
+    assert.equal(pr.stageIndex, 1);
+    assert.equal(pr.fulfilledOrders.length, 1);
+    assert.deepEqual(pr.fulfilledOrders[0].words, ['COW', 'MOP']);
+
+    // Undo across Order 1 boundary must revert stageIndex back to 0!
+    assert.equal(undoMove(pr), true);
+    assert.equal(pr.stageIndex, 0);
+    assert.equal(pr.fulfilledOrders.length, 0);
+
+    // Finish full run: T->W (Order 1: COW/MOP), C->B (Order 2: BOW/MOP), M->H (Order 3: BOW/HOP)
+    tryChangeLetter(pr, 2, 'W', dict, 3000);
+    const o2 = tryChangeLetter(pr, 0, 'B', dict, 4000);
+    assert.equal(o2.orderStamped, true);
+    assert.equal(pr.stageIndex, 2);
+    const o3 = tryChangeLetter(pr, 3, 'H', dict, 5000);
+    assert.equal(o3.solved, true);
+    assert.equal(pr.movesUsed, 4);
+    assert.equal(pr.fulfilledOrders.length, 3);
+    st = recordPuzzleCompletion(st, pr, 'gold', mem);
+    assert.equal(st.pressRuns['PR-1'].bestMoves, 4);
+    assert.ok(st.pressRuns['PR-1'].sequences[0].includes('COW × MOP → BOW × MOP → BOW × HOP'));
+  }
+
+  console.log('PHASE 4 (V4) VERIFICATION PASSED:', {
   chapters: CHAPTERS.length,
   curatedPuzzles: CURATED_PUZZLES.length,
   openCommissions: commissions.OPEN_COMMISSIONS.length,
+  pressRuns: commissions.PRESS_RUNS.length,
   srcFilesParsed: srcFiles.length,
 });

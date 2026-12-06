@@ -87,6 +87,13 @@
     tone(783.99, 0.34, 'sine', 0.09, 0.21);
   }
 
+  function playOrderPrinted() {
+    mechanicalClick(0.055, 760, 0.085);
+    tone(440, 0.11, 'triangle', 0.08, 0);
+    tone(554.37, 0.14, 'triangle', 0.085, 0.06);
+    tone(659.25, 0.22, 'sine', 0.09, 0.12);
+  }
+
   function playProofStamp() {
     mechanicalClick(0.065, 580, 0.09);
     mechanicalClick(0.04, 1450, 0.05);
@@ -111,6 +118,7 @@
     playPivotShift,
     playBlocked,
     playSolved,
+    playOrderPrinted,
     playProofStamp,
     setMuted,
     isMuted,

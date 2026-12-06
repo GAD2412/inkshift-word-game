@@ -7,6 +7,7 @@
     const allPuzzles = root.InkshiftPuzzles.CURATED_PUZZLES;
     const commModule = root.InkshiftCommissions;
     const openCommissions = commModule ? commModule.OPEN_COMMISSIONS : [];
+    const pressRuns = commModule && commModule.PRESS_RUNS ? commModule.PRESS_RUNS : [];
     const generator = root.InkshiftGenerator;
     const engine = root.InkshiftEngine;
     const storage = root.InkshiftStorage;
@@ -31,6 +32,7 @@
     let activeChapterId = 1;
     let currentPuzzleIdx = 0;
     let currentOpenIdx = 0;
+    let currentPressIdx = 0;
     let endlessIndex = store.endless.currentIndex || 1;
     let showPreview = store.prefs.showPreview !== false;
     let showGuides = store.prefs.showGuides !== false;
@@ -44,6 +46,9 @@
       mode = 'endless';
       endlessIndex = qSeed > 0 ? qSeed : endlessIndex;
       game = engine.createGameState(generator.generateEndlessPuzzle(endlessIndex, dict));
+    } else if (qMode === 'pressrun' && pressRuns.length > 0) {
+      mode = 'pressrun';
+      game = engine.createGameState(pressRuns[0]);
     } else if (qMode === 'open' && openCommissions.length > 0) {
       mode = 'open';
       game = engine.createGameState(openCommissions[0]);
@@ -62,6 +67,8 @@
       moveVal: document.getElementById('move-value'),
       parVal: document.getElementById('par-value'),
       btnChapters: document.getElementById('btn-chapters'),
+      btnPressRun: document.getElementById('btn-pressrun'),
+      pressRunBtnLabel: document.getElementById('pressrun-btn-label'),
       btnOpen: document.getElementById('btn-open'),
       openBtnLabel: document.getElementById('open-btn-label'),
       btnDaily: document.getElementById('btn-daily'),
@@ -129,6 +136,12 @@
     dom.soundLabel.textContent = audio.isMuted() ? 'Audio: Off' : 'Audio: On';
 
     function getOnboardingStep() {
+      if (mode === 'pressrun' && game.puzzle.id === 'PR-1' && !game.solved && game.movesUsed === 0 && Object.keys(store.pressRuns || {}).length === 0) {
+        return {
+          cell: 1,
+          text: 'Press Run: Same board stays alive for all 3 orders under 1 move budget — plan ahead before locking Order 1.',
+        };
+      }
       if (mode === 'open' && game.puzzle.id === 'OP-1' && !game.solved && game.movesUsed === 0 && Object.keys(store.open || {}).length === 0) {
         return {
           cell: 1,
@@ -161,23 +174,32 @@
         dom.proofsBadge.textContent = String(overall.openDiscoveries || 0);
       }
       dom.overall.textContent =
-        mode === 'open'
-          ? `${overall.openDiscoveries || 0} PROOFS · ${overall.openSolved || 0}/${openCommissions.length} OPEN`
+        mode === 'pressrun'
+          ? `${overall.pressRunSolved || 0}/${pressRuns.length} RUNS · ${overall.solved}/${overall.total}`
+          : mode === 'open'
+          ? `${overall.openDiscoveries || 0} FOUND · ${overall.openSolved || 0}/${openCommissions.length} OPEN`
           : `${overall.solved}/${overall.total} PROOFS`;
       dom.btnChapters.classList.toggle('is-active', mode === 'chapters');
+      if (dom.btnPressRun) dom.btnPressRun.classList.toggle('is-active', mode === 'pressrun');
       dom.btnOpen.classList.toggle('is-active', mode === 'open');
       dom.btnDaily.classList.toggle('is-active', mode === 'daily');
       dom.btnEndless.classList.toggle('is-active', mode === 'endless');
+      if (dom.pressRunBtnLabel) {
+        dom.pressRunBtnLabel.textContent = overall.pressRunSolved > 0 ? `Press Run (${overall.pressRunSolved})` : 'Press Run';
+      }
       dom.openBtnLabel.textContent = overall.openSolved > 0 ? `Open Press (${overall.openSolved})` : 'Open Press';
       dom.dailyBtnLabel.textContent = dailySolvedToday ? 'Daily ✓' : 'Daily';
       dom.endlessBtnLabel.textContent = overall.endlessSolved > 0 ? `Endless (${overall.endlessSolved})` : 'Endless';
       dom.btnPreview.setAttribute('aria-pressed', String(showPreview));
       dom.btnPreview.textContent = showPreview ? 'Preview: On' : 'Preview: Off';
-      dom.btnGuides.hidden = game.isOpen;
+      dom.btnGuides.hidden = game.isOpen || game.isPressRun;
       dom.btnGuides.setAttribute('aria-pressed', String(showGuides));
       dom.btnGuides.textContent = showGuides ? 'Guides: On' : 'Guides: Off';
 
-      if (mode === 'open') {
+      if (mode === 'pressrun') {
+        ui.renderPressRunTabs(dom.chapterTabs, pressRuns, p.id, store, selectPressRun);
+        dom.tabs.replaceChildren();
+      } else if (mode === 'open') {
         ui.renderOpenCommissionTabs(dom.chapterTabs, openCommissions, p.id, store, selectOpenCommission);
         dom.tabs.replaceChildren();
       } else {
@@ -186,7 +208,11 @@
         ui.renderPuzzleTabs(dom.tabs, chapterPuzzles, p.id, store, mode, selectPuzzle);
       }
 
-      if (mode === 'open') {
+      if (mode === 'pressrun') {
+        dom.kicker.textContent = `PRESS RUN · ${p.id} · ${p.variation.toUpperCase()}`;
+        dom.modeTag.hidden = false;
+        dom.modeTag.textContent = '3-ORDER SHIFT';
+      } else if (mode === 'open') {
         dom.kicker.textContent = `OPEN PRESS · ${p.id} · ${p.variation.toUpperCase()} COMMISSION`;
         dom.modeTag.hidden = false;
         dom.modeTag.textContent = 'MULTI-GOAL';
@@ -207,7 +233,9 @@
       dom.title.textContent = p.title;
       dom.challenge.textContent = p.challenge;
 
-      const rec = mode === 'open'
+      const rec = mode === 'pressrun'
+        ? (store.pressRuns && store.pressRuns[p.id])
+        : mode === 'open'
         ? (store.open && store.open[p.id])
         : p.isDaily ? store.daily[p.dateKey] : p.isEndless ? null : store.puzzles[p.id];
       if (rec) {
@@ -259,7 +287,12 @@
         hoverPreview
       );
 
-      if (game.isOpen) {
+      if (game.isPressRun) {
+        dom.targetSectionTitle.textContent = '3-ORDER QUEUE';
+        dom.targetSplit.hidden = true;
+        dom.openSpecPanel.hidden = false;
+        ui.renderPressRunQueue(dom.openSpecPanel, game, openLexicon);
+      } else if (game.isOpen) {
         dom.targetSectionTitle.textContent = 'COMMISSION SPEC';
         dom.targetSplit.hidden = true;
         dom.openSpecPanel.hidden = false;
@@ -301,11 +334,12 @@
       const hasNext =
         mode === 'endless' ||
         (mode === 'chapters' && currentPuzzleIdx < allPuzzles.length - 1) ||
+        (mode === 'pressrun' && currentPressIdx < pressRuns.length - 1) ||
         (mode === 'open' && currentOpenIdx < openCommissions.length - 1);
       dom.controlsDock.hidden = game.solved;
       dom.btnNext.hidden = !game.solved || !hasNext;
       dom.btnStampNext.hidden = !hasNext;
-      dom.btnStampNext.textContent = mode === 'endless' ? 'Next Endless →' : mode === 'open' ? 'Next Commission →' : 'Next Proof →';
+      dom.btnStampNext.textContent = mode === 'endless' ? 'Next Endless →' : mode === 'pressrun' ? 'Next Run →' : mode === 'open' ? 'Next Commission →' : 'Next Proof →';
       dom.btnReplay.textContent = mode === 'open' ? 'Try Another Route' : 'Replay';
 
       if (game.solved) {
@@ -320,9 +354,14 @@
         const openDiscoveryTag = game.isOpen && store._lastOpenDiscovery && store._lastOpenDiscovery.commissionId === p.id
           ? (store._lastOpenDiscovery.isNew ? ' · NEW PROOF COLLECTED' : ' · Already in Proof Book')
           : '';
+        const pressSeqTag = game.isPressRun && Array.isArray(game.fulfilledOrders)
+          ? game.fulfilledOrders.map((o) => o.words.join('×')).join(' → ')
+          : '';
         dom.stamp.hidden = false;
         dom.stampSeal.textContent = sealNames[medal] || 'PROVED';
-        dom.stampHeading.textContent = game.isOpen
+        dom.stampHeading.textContent = game.isPressRun
+          ? `${p.title}: ${pressSeqTag}`
+          : game.isOpen
           ? `${p.title}: ${game.openEval.words.join(' × ')}`
           : `${p.title} Solved`;
         dom.stampSummary.textContent =
@@ -389,7 +428,7 @@
         if (res.solved) {
           const medal = engine.getMedal(game.movesUsed, game.puzzle.par, game.puzzle.budget);
           storage.recordPuzzleCompletion(store, game, medal);
-          if (game.isOpen && audio.playProofStamp) {
+          if ((game.isOpen || game.isPressRun) && audio.playProofStamp) {
             audio.playProofStamp();
           } else {
             audio.playSolved();
@@ -399,6 +438,10 @@
             animClass: res.isPivotShift ? 'anim-pivot' : 'anim-pop',
             animWave: res.isPivotShift,
           });
+        } else if (res.orderStamped) {
+          if (audio.playOrderPrinted) audio.playOrderPrinted();
+          else audio.playPivotShift();
+          refresh({ animCell: game.selectedCell, animClass: 'anim-pivot', animWave: true });
         } else if (res.isPivotShift) {
           audio.playPivotShift();
           refresh({ animCell: game.selectedCell, animClass: 'anim-pivot', animWave: true });
@@ -466,6 +509,16 @@
     function handleHint() {
       if (game.solved) return;
       engine.requestHint(game, dict);
+      audio.playSelect();
+      refresh();
+    }
+
+    function selectPressRun(id) {
+      const idx = pressRuns.findIndex((r) => r.id === id);
+      currentPressIdx = idx >= 0 ? idx : 0;
+      mode = 'pressrun';
+      hoverPreview = null;
+      game = engine.createGameState(pressRuns[currentPressIdx]);
       audio.playSelect();
       refresh();
     }
@@ -543,6 +596,8 @@
     function handleNext() {
       if (mode === 'endless') {
         startEndless(endlessIndex + 1);
+      } else if (mode === 'pressrun' && currentPressIdx < pressRuns.length - 1) {
+        selectPressRun(pressRuns[currentPressIdx + 1].id);
       } else if (mode === 'open' && currentOpenIdx < openCommissions.length - 1) {
         selectOpenCommission(openCommissions[currentOpenIdx + 1].id);
       } else if (mode === 'chapters' && currentPuzzleIdx < allPuzzles.length - 1) {
@@ -563,6 +618,9 @@
     }
 
     dom.btnChapters.addEventListener('click', () => selectChapter(activeChapterId));
+    if (dom.btnPressRun) {
+      dom.btnPressRun.addEventListener('click', () => selectPressRun(pressRuns[currentPressIdx] ? pressRuns[currentPressIdx].id : 'PR-1'));
+    }
     dom.btnOpen.addEventListener('click', () => selectOpenCommission(openCommissions[currentOpenIdx] ? openCommissions[currentOpenIdx].id : 'OP-1'));
     dom.btnDaily.addEventListener('click', startDaily);
     dom.btnEndless.addEventListener('click', () => startEndless());

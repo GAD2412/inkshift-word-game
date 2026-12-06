@@ -398,15 +398,264 @@
     };
   }
 
+  const PRESS_RUNS = [
+    {
+      id: 'PR-1',
+      mode: 'pressrun',
+      variation: '3-Order Run',
+      title: 'Morning Edition',
+      challenge: '1 persistent board · 3 orders',
+      blurb: 'Keep the same board alive across 3 printing orders under one shared move budget.',
+      rows: 3,
+      cols: 3,
+      par: 4,
+      budget: 8,
+      words: [
+        { id: 'A', label: 'Across', dir: 'H', r: 1, c: 0, start: 'CAT', category: null },
+        { id: 'D', label: 'Down', dir: 'V', r: 0, c: 1, start: 'MAP', category: null },
+      ],
+      orders: [
+        {
+          id: 'O1',
+          title: 'Order 1 · Animal × Object',
+          summary: 'Animal (Across) × Object (Down) + ❖ Pivot',
+          cats: ['ANIMAL', 'OBJECT'],
+          changedIndices: [0, 1],
+          minPivotDiff: 1,
+        },
+        {
+          id: 'O2',
+          title: 'Order 2 · Action × Object',
+          summary: 'Shift Across into Action (keep Down an Object)',
+          cats: ['ACTION', 'OBJECT'],
+          changedIndices: [0],
+          minPivotDiff: 0,
+        },
+        {
+          id: 'O3',
+          title: 'Order 3 · Double Action',
+          summary: 'Shift Down into Action so both words are Actions',
+          cats: ['ACTION', 'ACTION'],
+          changedIndices: [1],
+          minPivotDiff: 0,
+        },
+      ],
+    },
+    {
+      id: 'PR-2',
+      mode: 'pressrun',
+      variation: '3-Order Run',
+      title: 'Bistro Ledger',
+      challenge: 'Plan ahead · 7→11 spread',
+      blurb: 'Early words shape Order 2 & Order 3. Look ahead before locking in Order 1.',
+      rows: 3,
+      cols: 3,
+      par: 7,
+      budget: 11,
+      words: [
+        { id: 'A', label: 'Across', dir: 'H', r: 1, c: 0, start: 'RUN', category: null },
+        { id: 'D', label: 'Down', dir: 'V', r: 0, c: 1, start: 'BUN', category: null },
+      ],
+      orders: [
+        {
+          id: 'O1',
+          title: 'Order 1 · Action × Object',
+          summary: 'Action (Across) × Object (Down) + ❖ Pivot',
+          cats: ['ACTION', 'OBJECT'],
+          changedIndices: [0, 1],
+          minPivotDiff: 1,
+        },
+        {
+          id: 'O2',
+          title: 'Order 2 · Food × Object',
+          summary: 'Turn Across into Food (keep Down an Object)',
+          cats: ['FOOD', 'OBJECT'],
+          changedIndices: [0],
+          minPivotDiff: 0,
+        },
+        {
+          id: 'O3',
+          title: 'Order 3 · Animal × Action',
+          summary: 'Shift both words + ❖ Pivot into Animal × Action',
+          cats: ['ANIMAL', 'ACTION'],
+          changedIndices: [0, 1],
+          minPivotDiff: 1,
+        },
+      ],
+    },
+    {
+      id: 'PR-3',
+      mode: 'pressrun',
+      variation: '4×4 Run',
+      title: 'Workshop Shift',
+      challenge: '4-letter persistent run',
+      blurb: 'Choosing BELT/STEP vs TENT/STEP in Order 1 saves 3 full moves later in the shift.',
+      rows: 4,
+      cols: 4,
+      par: 6,
+      budget: 10,
+      words: [
+        { id: 'A', label: 'Across', dir: 'H', r: 2, c: 0, start: 'COAT', category: null },
+        { id: 'D', label: 'Down', dir: 'V', r: 0, c: 1, start: 'STOP', category: null },
+      ],
+      orders: [
+        {
+          id: 'O1',
+          title: 'Order 1 · Object × Action',
+          summary: 'New Object (Across) × New Action (Down) + ❖ Pivot',
+          cats: ['OBJECT', 'ACTION'],
+          changedIndices: [0, 1],
+          minPivotDiff: 1,
+        },
+        {
+          id: 'O2',
+          title: 'Order 2 · Fresh Object × Action',
+          summary: 'Print a fresh Object (Across) & fresh Action (Down)',
+          cats: ['OBJECT', 'ACTION'],
+          changedIndices: [0, 1],
+          minPivotDiff: 0,
+        },
+        {
+          id: 'O3',
+          title: 'Order 3 · Nature × Action',
+          summary: 'Transform Across into a 4-letter Nature word',
+          cats: ['NATURE', 'ACTION'],
+          changedIndices: [0],
+          minPivotDiff: 0,
+        },
+      ],
+    },
+  ];
+
+  function evaluatePressRunOrder(run, state, layout, stageIndex, stageStartState) {
+    const solver = getSolver();
+    const order = run.orders[stageIndex];
+    const words = solver.extractAllWords(state, layout);
+    if (!order) {
+      return { orderFulfilled: false, words, changedPivots: 0, minPivotDiff: 0, objectives: [] };
+    }
+    const prevWords = solver.extractAllWords(stageStartState, layout);
+    let pivotDiff = 0;
+    for (let i = 0; i < layout.cells.length; i++) {
+      if (layout.cells[i].isPivot && state[i] !== stageStartState[i]) pivotDiff += 1;
+    }
+
+    const objectives = [];
+    let allOk = state !== stageStartState;
+    for (let i = 0; i < layout.words.length; i++) {
+      const cat = order.cats[i];
+      if (!cat) continue;
+      const spec = layout.words[i];
+      const needChange = Array.isArray(order.changedIndices) && order.changedIndices.includes(i);
+      const changedOk = !needChange || words[i] !== prevWords[i];
+      const catOk = isInCategory(words[i], cat);
+      const done = changedOk && catOk;
+      if (!done) allOk = false;
+      const catName = CATEGORIES[cat] ? CATEGORIES[cat].name : cat;
+      objectives.push({
+        id: `pr-w-${i}`,
+        text: needChange
+          ? `${spec.label}: ${prevWords[i]} → ${catName}`
+          : `${spec.label}: keep ${catName}`,
+        statusText: done ? `${words[i]} ✓` : words[i],
+        done,
+        categoryKey: cat,
+      });
+    }
+
+    const minP = order.minPivotDiff || 0;
+    if (minP > 0) {
+      const pivDone = pivotDiff >= minP;
+      if (!pivDone) allOk = false;
+      objectives.push({
+        id: 'pr-pivots',
+        text: minP === 1 ? 'Shift ❖ Brass Pivot' : `Shift ${minP} ❖ Pivots`,
+        statusText: `${pivotDiff}/${minP}`,
+        done: pivDone,
+        categoryKey: null,
+      });
+    }
+
+    return {
+      orderFulfilled: allOk,
+      words,
+      changedPivots: pivotDiff,
+      minPivotDiff: minP,
+      objectives,
+    };
+  }
+
+  function solvePressRun(run, dict, opts) {
+    const solver = getSolver();
+    const options = opts || {};
+    const wordSet = options.commonOnly === false ? dict.validSet : dict.commonSet;
+    const maxStates = options.maxStates || 220000;
+    const startStage = options.startStage || 0;
+    const initialState = options.startState || null;
+    const initialStageStart = options.stageStartState || initialState;
+    const layout = options.layout || solver.compileBoardLayout({
+      id: run.id,
+      rows: run.rows,
+      cols: run.cols,
+      words: run.words.map((w) => ({ ...w, target: w.start })),
+    });
+    const initSt = initialState || layout.startState;
+    const initStageSt = initialStageStart || initSt;
+    const visited = new Set([`${initSt}|${startStage}|${initStageSt}`]);
+    const queue = [{ state: initSt, stage: startStage, stageStart: initStageSt, dist: 0, firstMove: null, checkpoints: [] }];
+    let head = 0;
+
+    while (head < queue.length && visited.size < maxStates) {
+      const cur = queue[head++];
+      const nbs = solver.getLegalNeighbors(cur.state, layout, wordSet);
+      for (let i = 0; i < nbs.length; i++) {
+        const nb = nbs[i];
+        const ev = evaluatePressRunOrder(run, nb.state, layout, cur.stage, cur.stageStart);
+        let ns = cur.stage;
+        let nStageStart = cur.stageStart;
+        let nCp = cur.checkpoints;
+        if (ev.orderFulfilled) {
+          ns = cur.stage + 1;
+          nStageStart = nb.state;
+          nCp = [...cur.checkpoints, { orderIndex: cur.stage, dist: cur.dist + 1, words: ev.words, state: nb.state }];
+        }
+        if (ns === run.orders.length) {
+          return {
+            solvable: true,
+            par: cur.dist + 1,
+            firstMove: cur.firstMove || nb,
+            checkpoints: nCp,
+            visitedStates: visited.size,
+          };
+        }
+        const key = `${nb.state}|${ns}|${nStageStart}`;
+        if (visited.has(key)) continue;
+        visited.add(key);
+        queue.push({
+          state: nb.state,
+          stage: ns,
+          stageStart: nStageStart,
+          dist: cur.dist + 1,
+          firstMove: cur.firstMove || nb,
+          checkpoints: nCp,
+        });
+      }
+    }
+    return { solvable: false, par: null, firstMove: null, checkpoints: [], visitedStates: visited.size };
+  }
+
   root.InkshiftCommissions = {
     CATEGORIES,
     CATEGORY_SETS,
     WORD_NOTES,
     OPEN_COMMISSIONS,
+    PRESS_RUNS,
     isInCategory,
     isAnyThemed,
     evaluateOpenBoard,
     solveOpenCommission,
+    evaluatePressRunOrder,
+    solvePressRun,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

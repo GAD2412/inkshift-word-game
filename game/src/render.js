@@ -47,6 +47,24 @@
     'OP-6': 'Ring',
   };
 
+  function renderPressRunTabs(container, runs, currentId, store, onSelect) {
+    container.replaceChildren();
+    for (let i = 0; i < runs.length; i++) {
+      const r = runs[i];
+      const rec = store.pressRuns && store.pressRuns[r.id];
+      const isActive = r.id === currentId;
+      const btn = el('button', 'chapter-tab' + (isActive ? ' active' : ''));
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(isActive));
+      btn.title = `${r.id}: ${r.title} (Par ${r.par})`;
+      btn.appendChild(el('span', null, `${i + 1}. ${r.title}`));
+      btn.appendChild(el('span', 'chapter-count', rec ? `${rec.bestMoves}/${r.par} ★` : `Par ${r.par}`));
+      btn.addEventListener('click', () => onSelect(r.id));
+      container.appendChild(btn);
+    }
+  }
+
   function renderOpenCommissionTabs(container, commissions, currentId, store, onSelect) {
     container.replaceChildren();
     for (let i = 0; i < commissions.length; i++) {
@@ -130,13 +148,14 @@
 
         const cell = layout.cells[cellIdx];
         const ch = state[cellIdx];
-        const matched = !game.isOpen && ch === cell.target;
+        const hasFixedTarget = !game.isOpen && !game.isPressRun;
+        const matched = hasFixedTarget && ch === cell.target;
         const changed = ch !== cell.start;
         const classes = ['tile-btn'];
         if (cell.isPivot) classes.push('is-pivot');
         if (cell.isPivot && changed) classes.push('is-pivot-changed');
         if (matched) classes.push('is-matched');
-        else if (game.isOpen && changed) classes.push('is-open-changed');
+        else if (!hasFixedTarget && changed) classes.push('is-open-changed');
         if (linkedSet.has(cellIdx)) classes.push('is-linked-word');
         if (blockedSet.has(cellIdx)) classes.push('is-blocked-word');
         if (lastFeedback && lastFeedback.isPivotShift && lastFeedback.changedCell === cellIdx) {
@@ -177,13 +196,13 @@
           btn.appendChild(badge);
         }
 
-        if (!game.isOpen && options.showGuides !== false) {
+        if (hasFixedTarget && options.showGuides !== false) {
           if (matched) {
             btn.appendChild(el('span', 'tile-match-badge', '✓'));
           } else {
             btn.appendChild(el('span', 'tile-target-hint', `→${cell.target}`));
           }
-        } else if (!game.isOpen && matched) {
+        } else if (hasFixedTarget && matched) {
           btn.appendChild(el('span', 'tile-match-badge', '✓'));
         }
 
@@ -248,12 +267,20 @@
     }
 
     const openChecks = game.isOpen && game.openEval ? game.openEval.wordChecks : null;
+    const pressOrder = game.isPressRun && game.puzzle.orders
+      ? game.puzzle.orders[Math.min(game.stageIndex, game.puzzle.orders.length - 1)]
+      : null;
+    const catNames = { ANIMAL: 'Animal', OBJECT: 'Object', NATURE: 'Nature', ACTION: 'Action', FOOD: 'Food' };
 
     for (let i = 0; i < words.length; i++) {
       const w = words[i];
       const fb = feedbackMap.get(w.id);
       const oc = openChecks ? openChecks[i] : null;
-      const isMatched = game.isOpen ? Boolean(oc && oc.ok) : w.matched;
+      const prCat = pressOrder && pressOrder.cats ? pressOrder.cats[i] : null;
+      const prObj = game.isPressRun && game.pressEval && game.pressEval.objectives
+        ? game.pressEval.objectives.find((o) => o.id === `pr-w-${i}`)
+        : null;
+      const isMatched = game.isPressRun ? Boolean(prObj && prObj.done) : game.isOpen ? Boolean(oc && oc.ok) : w.matched;
       const classes = ['goal-chip'];
       if (isMatched) classes.push('is-matched');
       if (fb) classes.push(fb.valid ? 'is-shifted' : 'is-blocked');
@@ -262,8 +289,11 @@
       btn.type = 'button';
       const arrow = w.dir === 'H' ? '→' : '↓';
       btn.appendChild(el('span', 'goal-dir', `${arrow} ${w.label}`));
-      if (game.isOpen) {
-        const catNames = { ANIMAL: 'Animal', OBJECT: 'Object', NATURE: 'Nature', ACTION: 'Action', FOOD: 'Food' };
+      if (game.isPressRun) {
+        const goalTag = prCat ? (catNames[prCat] || prCat) : 'Any';
+        btn.title = `${w.label}: ${w.current} → ${goalTag}`;
+        btn.appendChild(el('span', 'goal-words', `${w.current} → ${goalTag}`));
+      } else if (game.isOpen) {
         const goalTag = oc && oc.category ? (catNames[oc.category] || oc.category) : 'New Word';
         btn.title = `${w.label}: turn ${w.current} into ${goalTag}`;
         btn.appendChild(el('span', 'goal-words', `${w.current} → ${goalTag}`));
@@ -280,7 +310,14 @@
       container.appendChild(btn);
     }
 
-    if (game.isOpen && game.openEval) {
+    if (game.isPressRun && game.puzzle.orders) {
+      const done = game.fulfilledOrders ? game.fulfilledOrders.length : 0;
+      const totalO = game.puzzle.orders.length;
+      const oChip = el('div', 'goal-chip ' + (game.solved ? 'is-matched' : 'is-order-badge'));
+      oChip.appendChild(el('span', 'goal-dir', 'ORDERS'));
+      oChip.appendChild(el('span', 'goal-words', `${Math.min(done + (game.solved ? 0 : 1), totalO)}/${totalO} ${game.solved ? '✓' : 'ACTIVE'}`));
+      container.appendChild(oChip);
+    } else if (game.isOpen && game.openEval) {
       const minP = game.puzzle.minPivots || 1;
       const pChip = el('div', 'goal-chip ' + (game.openEval.pivotsOk ? 'is-matched' : ''));
       pChip.appendChild(el('span', 'goal-dir', '❖ PIVOTS'));
@@ -288,6 +325,62 @@
       if (game.openEval.pivotsOk) pChip.appendChild(el('span', 'goal-check', '✓'));
       container.appendChild(pChip);
     }
+  }
+
+  function renderPressRunQueue(container, game, onOpenLexicon) {
+    container.replaceChildren();
+    if (!game.isPressRun || !game.puzzle.orders) return;
+    const catNames = { ANIMAL: 'Animal', OBJECT: 'Object', NATURE: 'Nature', ACTION: 'Action', FOOD: 'Food' };
+    const orders = game.puzzle.orders;
+    const list = el('div', 'pressrun-queue');
+
+    for (let i = 0; i < orders.length; i++) {
+      const ord = orders[i];
+      const stamped = game.fulfilledOrders && game.fulfilledOrders[i];
+      const isActive = !game.solved && i === game.stageIndex;
+      const card = el(
+        'div',
+        'order-ticket' + (stamped ? ' is-done' : isActive ? ' is-active' : ' is-upcoming')
+      );
+
+      const top = el('div', 'order-ticket-head');
+      top.appendChild(
+        el(
+          'span',
+          'order-badge',
+          stamped ? `✓ PRINTED · MOVE ${stamped.moveNumber}` : isActive ? `ACTIVE ORDER ${i + 1}` : `QUEUED ${i + 1}`
+        )
+      );
+      top.appendChild(el('strong', 'order-title', ord.title.replace(/^Order \d+ · /, '')));
+      card.appendChild(top);
+
+      if (stamped) {
+        card.appendChild(el('div', 'order-stamped-words', stamped.words.join(' × ')));
+      } else if (isActive && game.pressEval) {
+        const sub = el('div', 'order-active-objs');
+        for (const obj of game.pressEval.objectives || []) {
+          const row = el('div', 'order-obj-row' + (obj.done ? ' is-ok' : ''));
+          row.appendChild(el('span', null, `${obj.done ? '✓' : '○'} ${obj.text}`));
+          const right = el('span', 'order-obj-right');
+          right.appendChild(el('span', 'open-rule-tag' + (obj.done ? ' is-ok' : ''), obj.statusText));
+          if (obj.categoryKey) {
+            const catBtn = el('button', 'cat-link-btn', `${catNames[obj.categoryKey] || obj.categoryKey} ↗`);
+            catBtn.type = 'button';
+            catBtn.addEventListener('click', () => onOpenLexicon(obj.categoryKey));
+            right.appendChild(catBtn);
+          }
+          row.appendChild(right);
+          sub.appendChild(row);
+        }
+        card.appendChild(sub);
+      } else {
+        card.appendChild(el('div', 'order-upcoming-desc', ord.summary));
+      }
+
+      list.appendChild(card);
+    }
+
+    container.appendChild(list);
   }
 
   function renderOpenSpecPanel(container, game, store, onOpenLexicon, onOpenCollection) {
@@ -419,7 +512,12 @@
     };
     badgeEl.textContent = labels[feedback.kind] || 'INFO';
 
-    if (feedback.isPivotShift && feedback.changedFrom && feedback.changedTo) {
+    if (feedback.orderStamped && feedback.kind !== 'win') {
+      badgeEl.textContent = 'ORDER PRINTED';
+      metaEl.textContent = feedback.isPivotShift ? `❖ ${feedback.wordCount} WORDS · 1 MOVE` : 'BOARD PERSISTS';
+      titleEl.textContent = feedback.title;
+      detailEl.textContent = feedback.detail;
+    } else if (feedback.isPivotShift && feedback.changedFrom && feedback.changedTo && feedback.kind !== 'win') {
       metaEl.textContent = `${feedback.wordCount} WORDS · 1 MOVE`;
       titleEl.textContent = `❖ ${feedback.changedFrom} → ${feedback.changedTo}`;
       detailEl.textContent = 'Shared Brass Pivot transformed intersecting words simultaneously.';
@@ -522,10 +620,12 @@
 
   root.InkshiftRender = {
     renderChapterTabs,
+    renderPressRunTabs,
     renderOpenCommissionTabs,
     renderPuzzleTabs,
     renderBoard,
     renderBoardGoals,
+    renderPressRunQueue,
     renderOpenSpecPanel,
     renderProofCollection,
     renderTargetMiniGrid,
