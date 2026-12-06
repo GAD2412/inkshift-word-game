@@ -62,6 +62,7 @@
 
     const dom = {
       overall: document.getElementById('overall-progress'),
+      brandTagline: document.getElementById('brand-tagline'),
       chapterTabs: document.getElementById('chapter-tabs'),
       tabs: document.getElementById('puzzle-tabs'),
       moveVal: document.getElementById('move-value'),
@@ -98,6 +99,7 @@
       record: document.getElementById('puzzle-record'),
       challenge: document.getElementById('puzzle-challenge'),
       onboardBanner: document.getElementById('onboard-banner'),
+      pressRunStrip: document.getElementById('pressrun-strip'),
       board: document.getElementById('board-grid'),
       boardGoals: document.getElementById('board-goal-strip'),
       feedbackBar: document.getElementById('feedback-bar'),
@@ -170,12 +172,18 @@
 
       document.documentElement.dataset.mode = mode;
       document.body.dataset.mode = mode;
+      if (dom.brandTagline) {
+        dom.brandTagline.textContent =
+          mode === 'pressrun'
+            ? 'One board. Three orders. Every letter matters.'
+            : 'One letter. Two words. One move.';
+      }
       if (dom.proofsBadge) {
         dom.proofsBadge.textContent = String(overall.openDiscoveries || 0);
       }
       dom.overall.textContent =
         mode === 'pressrun'
-          ? `${overall.pressRunSolved || 0}/${pressRuns.length} RUNS · ${overall.solved}/${overall.total}`
+          ? `${overall.pressRunSolved || 0}/${pressRuns.length} RUNS`
           : mode === 'open'
           ? `${overall.openDiscoveries || 0} FOUND · ${overall.openSolved || 0}/${openCommissions.length} OPEN`
           : `${overall.solved}/${overall.total} PROOFS`;
@@ -256,6 +264,15 @@
         dom.onboardBanner.textContent = onboard.text;
       } else {
         dom.onboardBanner.hidden = true;
+      }
+
+      if (dom.pressRunStrip) {
+        if (game.isPressRun && ui.renderPressRunStrip) {
+          dom.pressRunStrip.hidden = false;
+          ui.renderPressRunStrip(dom.pressRunStrip, game);
+        } else {
+          dom.pressRunStrip.hidden = true;
+        }
       }
 
       ui.renderBoard(

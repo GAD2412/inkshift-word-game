@@ -108,7 +108,7 @@
   function renderBoard(container, game, options, onSelectCell) {
     const { layout, state, selectedCell, lastHint, lastFeedback } = game;
     const maxDim = Math.max(layout.rows, layout.cols);
-    const tileSize = maxDim >= 5 ? 72 : maxDim === 4 ? 82 : 96;
+    const tileSize = maxDim >= 5 ? 72 : maxDim === 4 ? 84 : 98;
     const tileFont = maxDim >= 5 ? 30 : maxDim === 4 ? 36 : 44;
 
     container.style.gridTemplateColumns = `repeat(${layout.cols}, ${tileSize}px)`;
@@ -324,6 +324,33 @@
       pChip.appendChild(el('span', 'goal-words', `${game.openEval.changedPivots}/${minP} shifted`));
       if (game.openEval.pivotsOk) pChip.appendChild(el('span', 'goal-check', '✓'));
       container.appendChild(pChip);
+    }
+  }
+
+  function renderPressRunStrip(container, game) {
+    container.replaceChildren();
+    if (!game.isPressRun || !game.puzzle.orders) return;
+    const catShort = { ANIMAL: 'Animal', OBJECT: 'Object', NATURE: 'Nature', ACTION: 'Action', FOOD: 'Food' };
+    const orders = game.puzzle.orders;
+    for (let i = 0; i < orders.length; i++) {
+      const ord = orders[i];
+      const stamped = game.fulfilledOrders && game.fulfilledOrders[i];
+      const isActive = !game.solved && i === game.stageIndex;
+      const card = el(
+        'div',
+        'pr-step' + (stamped ? ' is-done' : isActive ? ' is-active' : ' is-next')
+      );
+      const top = el('div', 'pr-step-head');
+      top.appendChild(
+        el('span', 'pr-step-badge', stamped ? `#${i + 1} PRINTED ✓` : isActive ? `#${i + 1} ACTIVE` : `#${i + 1} NEXT`)
+      );
+      if (ord.minPivotDiff) top.appendChild(el('span', 'pr-step-piv', '❖'));
+      card.appendChild(top);
+      const bodyText = stamped
+        ? stamped.words.join(' × ')
+        : ord.cats.filter(Boolean).map((c) => catShort[c] || c).join(' × ');
+      card.appendChild(el('div', 'pr-step-words', bodyText));
+      container.appendChild(card);
     }
   }
 
@@ -625,6 +652,7 @@
     renderPuzzleTabs,
     renderBoard,
     renderBoardGoals,
+    renderPressRunStrip,
     renderPressRunQueue,
     renderOpenSpecPanel,
     renderProofCollection,
